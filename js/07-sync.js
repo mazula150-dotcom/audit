@@ -211,30 +211,37 @@
   YS.ensureDir = async function (path) {
     path = path || DIR;
 
-    // простой путь: app:/audit-sync — создаём одной операцией
-    if (/^app:\/[^/]+$/.test(path)) {
-      const mk = await apiFetch('/resources?path=' + encodeURIComponent(path), { method: 'PUT' });
-      if (mk.ok || mk.status === 409) return path;          // 409 = уже существует
-      if (mk.status === 404) {
-        // корень папки приложения ещё не создан — касаемся его обычным GET,
-        // после этого Яндекс его создаст и можно повторить
-        await apiFetch('/resources?path=' + encodeURIComponent('app:/'));
-        const retry = await apiFetch('/resources?path=' + encodeURIComponent(path), { method: 'PUT' });
-        if (retry.ok || retry.status === 409) return path;
-        throw await apiError(retry, 'Создание папки');
-      }
-      throw await apiError(mk, 'Создание папки');
+    // ВАЖНО ПОРЯДОК:
+    // Папку приложения `app:/` Яндекс создаёт сам, но ТОЛЬКО когда к ней
+    // обращаются (GET/POST на сам app:/). PUT вложенной папки, пока корня
+    // нет, возвращает 404 DiskNotFoundError. Поэтому сначала «будим» корень.
+    const rootTouch = await apiFetch('/resources?path=' + encodeURIComponent('app:/'));
+    // 404 здесь — значит нет права cloud_api:disk.app_folder; скажем об этом прямо
+    if (rootTouch.status === 404) {
+      throw new Error('Нет доступа к папке приложения на Диске. Откройте oauth.yandex.ru → ' +
+        'ваше приложение → «Доступ к данным» и отметьте «Доступ к папке приложения на Диске» ' +
+        '(cloud_api:disk.app_folder), сохраните, затем выйдите и войдите заново.');
+    }
+    if (!rootTouch.ok && rootTouch.status !== 409) {
+      throw await apiError(rootTouch, 'Папка приложения на Диске');
     }
 
-    // общий случай: создаём по частям, но НЕ трогаем системный корень app:/
+    // теперь можно создавать вложенные папки
     const parts = path.replace(/^app:\//, '').split('/').filter(Boolean);
     let cur = 'app:/';
     for (const part of parts) {
       cur += (cur.endsWith('/') ? '' : '/') + part;
       const mk = await apiFetch('/resources?path=' + encodeURIComponent(cur), { method: 'PUT' });
-      if (!mk.ok && mk.status !== 409 && mk.status !== 404) {
-        throw await apiError(mk, 'Создание папки');
+      if (mk.ok || mk.status === 409) continue;          // создана или уже есть
+      if (mk.status === 404) {
+        // редкий случай: корень ещё не «проснулся» — повторяем после паузы
+        await new Promise((r) => setTimeout(r, 400));
+        await apiFetch('/resources?path=' + encodeURIComponent('app:/'));
+        const retry = await apiFetch('/resources?path=' + encodeURIComponent(cur), { method: 'PUT' });
+        if (retry.ok || retry.status === 409) continue;
+        throw await apiError(retry, 'Создание папки');
       }
+      throw await apiError(mk, 'Создание папки');
     }
     return cur;
   };
