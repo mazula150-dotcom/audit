@@ -309,19 +309,37 @@
     return path;
   };
 
-  /** Скачать файл как текст/Blob */
+  /**
+   * Скачать файл с Диска.
+   *
+   * ВАЖНО про CORS: обычный способ (запросить ссылку /resources/download
+   * и сходить по ней) в браузере НЕ работает — ссылка ведёт на
+   * downloader.*.yandex.ru, а он не отдаёт заголовки Access-Control-Allow-Origin,
+   * и браузер блокирует чтение («Failed to fetch»).
+   *
+   * Рабочий путь — эндпоинт /resources/content: он отдаёт содержимое файла
+   * напрямую и CORS поддерживает. Используем его.
+   */
   YS.download = async function (path) {
-    const res = await apiFetch('/resources/download?path=' + encodeURIComponent(path));
-    if (!res.ok) throw await apiError(res, 'Скачивание');
-    const j = await res.json();
-    let fileRes;
-    try {
-      fileRes = await fetch(j.href);           // ссылка на хранилище, токен не нужен
-    } catch (e) {
-      throw new Error('Не удалось скачать файл с Диска: ' + e.message);
+    const res = await apiFetch('/resources/content?path=' + encodeURIComponent(path));
+    if (res.ok) return res;
+
+    // Если content не сработал (старое поведение API) — пробуем через ссылку
+    if (res.status === 404 || res.status === 400) {
+      const linkRes = await apiFetch('/resources/download?path=' + encodeURIComponent(path));
+      if (!linkRes.ok) throw await apiError(linkRes, 'Скачивание');
+      const j = await linkRes.json();
+      let fileRes;
+      try {
+        fileRes = await fetch(j.href);
+      } catch (e) {
+        throw new Error('Диск не отдаёт файл браузеру (ограничение CORS). ' +
+          'Попробуйте ещё раз или воспользуйтесь резервной копией файлом.');
+      }
+      if (!fileRes.ok) throw new Error('Не удалось скачать файл: ' + fileRes.status);
+      return fileRes;
     }
-    if (!fileRes.ok) throw new Error('Не удалось скачать файл: ' + fileRes.status);
-    return fileRes;
+    throw await apiError(res, 'Скачивание');
   };
 
   YS.DIR = DIR;
