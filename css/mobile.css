@@ -1,0 +1,203 @@
+/* =====================================================================
+   Мобильная версия (смартфоны).
+   Подключается после app.css и переопределяет раскладку для узких экранов.
+   Логика: боковое меню превращается в нижнюю панель с иконками,
+   карточки идут в одну колонку, кнопки крупнее (удобно пальцем).
+   ===================================================================== */
+
+/* --- планшеты и небольшие ноутбуки --- */
+@media (max-width: 1100px) {
+  .cmp { grid-template-columns: minmax(0, 1fr); }
+  .cmp-side { position: static; }
+  .cmp-side .side-block:last-child { margin-top: 12px; }
+  .nav-list { max-height: 30vh; }
+}
+
+/* --- телефоны --- */
+@media (max-width: 780px) {
+  :root { --sidebar-w: 0px; }
+
+  body { font-size: 15px; }
+
+  /* ---- нижняя панель навигации вместо боковой ---- */
+  .sidebar {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+    width: 100%; height: auto;
+    flex-direction: row; align-items: stretch;
+    transform: none !important;
+    border-top: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 16px 16px 0 0;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    box-shadow: 0 -8px 24px rgba(9, 20, 33, .28);
+    overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .sidebar::-webkit-scrollbar { display: none; }
+  .sidebar .logo, .sidebar .app-title, .sidebar .side-spacer, .sidebar .side-foot { display: none !important; }
+
+  .nav {
+    flex-direction: row; flex: 1; gap: 2px; padding: 0;
+  }
+  .nav button {
+    flex: 1 1 0; min-width: 0;
+    flex-direction: column; gap: 2px;
+    padding: 7px 4px; border-radius: 12px;
+    font-size: 10.5px; text-align: center; line-height: 1.15;
+    justify-content: center;
+  }
+  .nav button .ico { width: auto; font-size: 19px; }
+  .nav button .badge {
+    position: absolute; top: 3px; right: 6px; margin: 0;
+    font-size: 9px; padding: 0 5px; min-width: 15px; line-height: 15px;
+  }
+  .nav button { position: relative; }
+  .nav button.active { flex: 1 1 0; }
+  .nav button .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+  .content { margin-left: 0; padding-bottom: 74px; }
+
+  /* ---- верхняя панель ---- */
+  .topbar {
+    padding: 8px 12px; gap: 8px;
+    position: sticky; top: 0;
+  }
+  /* крошки: одна строка, длинное название обрезаем */
+  .crumbs {
+    font-size: 12.5px; min-width: 0; flex: 1 1 auto;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .crumbs b, .crumbs a, .crumbs .sep { display: inline; white-space: nowrap; vertical-align: middle; }
+  .crumbs .sep { margin: 0 3px; opacity: .6; }
+  .topbar-actions .btn { padding: 7px 9px; font-size: 12px; }
+  .topbar-actions { gap: 6px; flex-wrap: nowrap; }
+  .topbar-actions .btn .ico { font-size: 13px; }
+  .burger { display: none; }
+
+  .main { padding: 12px 12px 20px; }
+
+  /* ---- карточки статистики в сетку 2x2 ---- */
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .stat { padding: 11px 12px; }
+  .stat .val { font-size: 21px; }
+  .stat .lbl { font-size: 11px; }
+  .stat .hint { font-size: 10.5px; }
+
+  /* ---- карточки аудитов в одну колонку ---- */
+  .audit-grid { grid-template-columns: 1fr; gap: 10px; }
+  .audit-card { padding: 13px 14px; }
+  /* панель инструментов на телефоне видна всегда */
+  .audit-card .tools { opacity: 1; }
+  .audit-card .tools .btn { min-width: 36px; min-height: 36px; justify-content: center; }
+
+  .card-head { padding: 12px 14px; }
+  .card-head h2 { font-size: 14.5px; }
+  .card-body { padding: 14px; }
+
+  .search { min-width: 0; width: 100%; padding: 10px 12px 10px 34px; }
+
+  /* ---- редактор чек-листа ---- */
+  .item { padding: 12px; }
+  .item-head { flex-wrap: wrap; gap: 8px; }
+  .item-num { min-width: 30px; height: 28px; }
+  .item-text { flex-basis: calc(100% - 40px); padding-top: 0; font-size: 14.5px; }
+
+  /* крупные кнопки оценки — удобно нажимать пальцем */
+  .score {
+    width: 100%; gap: 6px; margin-top: 2px;
+  }
+  .score button {
+    flex: 1; min-width: 0; height: 44px;
+    font-size: 15px; border-radius: 10px;
+    border-width: 1.5px;
+  }
+  .score button:active { transform: scale(.97); }
+
+  .item-extra { margin-top: 9px; }
+  .item-extra .textarea { min-height: 56px; font-size: 15px; }
+  .quick { gap: 5px; }
+  .quick button { padding: 6px 11px; font-size: 12px; }
+
+  .photo-thumb, .photo-add { width: 76px; height: 76px; }
+  .photo-add { font-size: 24px; }
+  .photo-thumb .x { width: 24px; height: 24px; font-size: 14px; }
+
+  .section-title { padding: 12px; font-size: 14px; }
+
+  /* ---- боковая панель редактора превращается в блоки под списком ---- */
+  .cmp { display: block; }
+  .cmp > div:first-child { display: contents; }   /* нет — оставим обычный поток */
+  .cmp > div:first-child { display: block; }
+  .cmp-side { display: block; margin-top: 14px; }
+  .cmp-side .side-block { padding: 13px; }
+  .big-pct { font-size: 30px; }
+  .nav-list { max-height: 260px; }
+
+  /* ---- поля формы ---- */
+  .grid2 { grid-template-columns: 1fr; gap: 10px; }
+  .input, .select, .textarea { padding: 10px 12px; font-size: 15px; }
+  /* iOS не должен «зумить» при фокусе: 16px минимум */
+  .input, .select, .textarea, .search { font-size: 16px; }
+
+  /* ---- таблицы: прокрутка по горизонтали ---- */
+  .kpi-wrap { margin: 0 -14px; padding: 0 14px; }
+  table.kpi { font-size: 12.5px; }
+  table.kpi th, table.kpi td { padding: 7px 6px; }
+  table.kpi td.left { min-width: 150px; max-width: 200px; }
+  table.kpi input.cell { width: 54px; padding: 6px 3px; font-size: 14px; }
+
+  /* архив: поля отбора в один столбец */
+  .period-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+  .period-bar .field, .period-bar .btn { min-width: 0; width: 100%; }
+  .seg { width: 100%; }
+  .seg button { flex: 1; padding: 8px 6px; font-size: 12.5px; }
+
+  .legend { font-size: 12px; gap: 10px; }
+
+  /* ---- модальные окна на весь экран ---- */
+  .modal-back { padding: 0; align-items: flex-end; }
+  .modal {
+    max-width: none; width: 100%;
+    max-height: 92vh;
+    border-radius: 16px 16px 0 0;
+    animation: sheetUp .2s ease-out;
+  }
+  .modal-foot { border-radius: 0; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .modal-foot .btn { flex: 1; justify-content: center; padding: 12px; }
+  @keyframes sheetUp { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+
+  /* ---- тосты сверху, чтобы не мешала нижняя панель ---- */
+  .toasts { left: 12px; right: 12px; bottom: auto; top: 12px; }
+  .toast { max-width: none; }
+
+  /* вкладки меню подписываем короче */
+  .nav button .lbl-full { display: none; }
+}
+
+/* --- совсем узкие экраны (iPhone SE и т.п.) --- */
+@media (max-width: 380px) {
+  .nav button { min-width: 0; font-size: 9.5px; }
+  .nav button .ico { font-size: 17px; }
+  .main { padding: 10px 10px 18px; }
+  .score button { height: 42px; font-size: 14px; }
+  .stat .val { font-size: 19px; }
+}
+
+/* --- горизонтальная ориентация телефона --- */
+@media (max-width: 900px) and (orientation: landscape) and (max-height: 500px) {
+  .sidebar { padding: 2px 4px; }
+  .nav button { flex-direction: row; gap: 6px; padding: 6px 10px; font-size: 12px; }
+  .nav button .ico { font-size: 15px; }
+  .content { padding-bottom: 58px; }
+}
+
+/* --- экран «Диск» --- */
+.sync-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 650;
+  background: var(--na-bg); color: var(--muted);
+}
+.sync-badge.on { background: var(--ok-bg); color: var(--ok); }
+.sync-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+@media (max-width: 780px) {
+  .sync-badge { font-size: 11px; padding: 2px 8px; }
+}
