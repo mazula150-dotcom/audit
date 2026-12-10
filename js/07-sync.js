@@ -21,6 +21,9 @@
   const API = 'https://cloud-api.yandex.net/v1/disk';
   const OAUTH = 'https://oauth.yandex.ru/authorize';
   const DIR = 'app:/audit-sync';           // папка приложения на Диске
+  // запасная папка на обычном Диске (используется, если нет права
+  // cloud_api:disk.app_folder, но есть доступ к Диску)
+  const FALLBACK_DIR = 'Чек-листы аудита';
   const LS = {
     token: 'aa:yandex:token',
     clientId: 'aa:yandex:clientid',
@@ -80,6 +83,7 @@
       localStorage.removeItem(LS.token);
       localStorage.removeItem(LS.login);
       localStorage.removeItem(LS.lastSync);
+      YS.resetDir();
     } catch (e) { /* ignore */ }
   };
 
@@ -208,43 +212,71 @@
    *  • Вложенную папку создаём сразу одним PUT: если она уже есть, придёт 409,
    *    что тоже нормально.
    */
+  /**
+   * Выбрать рабочую папку синхронизации и создать её при необходимости.
+   *
+   * Приоритет:
+   *   1) папка приложения `app:/audit-sync` — не засоряет Диск;
+   *   2) если права на папку приложения нет (404), но есть доступ к Диску, —
+   *      обычная папка `disk:/Чек-листы аудита/` (запасной вариант).
+   *
+   * Выбранный путь запоминается, чтобы не проверять каждый раз.
+   */
+  let resolvedDir = null;
+
   YS.ensureDir = async function (path) {
-    path = path || DIR;
+    if (resolvedDir && !path) return resolvedDir;
 
-    // ВАЖНО ПОРЯДОК:
-    // Папку приложения `app:/` Яндекс создаёт сам, но ТОЛЬКО когда к ней
-    // обращаются (GET/POST на сам app:/). PUT вложенной папки, пока корня
-    // нет, возвращает 404 DiskNotFoundError. Поэтому сначала «будим» корень.
-    const rootTouch = await apiFetch('/resources?path=' + encodeURIComponent('app:/'));
-    // 404 здесь — значит нет права cloud_api:disk.app_folder; скажем об этом прямо
-    if (rootTouch.status === 404) {
-      throw new Error('Нет доступа к папке приложения на Диске. Откройте oauth.yandex.ru → ' +
-        'ваше приложение → «Доступ к данным» и отметьте «Доступ к папке приложения на Диске» ' +
-        '(cloud_api:disk.app_folder), сохраните, затем выйдите и войдите заново.');
-    }
-    if (!rootTouch.ok && rootTouch.status !== 409) {
-      throw await apiError(rootTouch, 'Папка приложения на Диске');
+    if (!path || /^app:\//.test(path)) {
+      // пробуем папку приложения
+      const touch = await apiFetch('/resources?path=' + encodeURIComponent('app:/'));
+      if (touch.ok) {
+        const made = await YS._mkdirAll(path || DIR);      // app:/audit-sync
+        if (made) { resolvedDir = made; return made; }
+      } else if (touch.status === 403) {
+        throw new Error('Нет доступа к Яндекс.Диску. Выйдите и войдите заново, ' +
+          'разрешив приложению доступ к Диску.');
+      }
+      // 404 — нет права на папку приложения; если путь задан явно, пробуем его
+      if (path) {
+        const made = await YS._mkdirAll(path);
+        if (made) { resolvedDir = made; return made; }
+      }
+    } else {
+      const made = await YS._mkdirAll(path);
+      if (made) { resolvedDir = made; return made; }
     }
 
-    // теперь можно создавать вложенные папки
-    const parts = path.replace(/^app:\//, '').split('/').filter(Boolean);
-    let cur = 'app:/';
+    // запасной вариант — обычная папка на Диске
+    const made = await YS._mkdirAll('disk:/' + FALLBACK_DIR);
+    if (!made) {
+      throw new Error('Не удалось создать папку для синхронизации на Диске. ' +
+        'Проверьте, что приложению разрешена запись на Диск.');
+    }
+    resolvedDir = made;
+    return made;
+  };
+
+  /** Создать папку по частям. Возвращает путь либо null, если нет прав. */
+  YS._mkdirAll = async function (path) {
+    const scheme = path.slice(0, path.indexOf('/') + 1);      // 'app:/' | 'disk:/'
+    const parts = path.slice(scheme.length).split('/').filter(Boolean);
+    let cur = scheme;
     for (const part of parts) {
       cur += (cur.endsWith('/') ? '' : '/') + part;
       const mk = await apiFetch('/resources?path=' + encodeURIComponent(cur), { method: 'PUT' });
-      if (mk.ok || mk.status === 409) continue;          // создана или уже есть
-      if (mk.status === 404) {
-        // редкий случай: корень ещё не «проснулся» — повторяем после паузы
-        await new Promise((r) => setTimeout(r, 400));
-        await apiFetch('/resources?path=' + encodeURIComponent('app:/'));
-        const retry = await apiFetch('/resources?path=' + encodeURIComponent(cur), { method: 'PUT' });
-        if (retry.ok || retry.status === 409) continue;
-        throw await apiError(retry, 'Создание папки');
-      }
+      if (mk.ok || mk.status === 409) continue;               // создана или уже есть
+      if (mk.status === 404 || mk.status === 403) return null; // нет прав / нет родителя
       throw await apiError(mk, 'Создание папки');
     }
     return cur;
   };
+
+  /** Сбросить запомненный путь (при выходе из аккаунта) */
+  YS.resetDir = function () { resolvedDir = null; };
+
+  /** Путь, в который реально пишем (для отображения в интерфейсе) */
+  YS.currentDir = function () { return resolvedDir || DIR; };
 
   /** Список файлов в папке синхронизации */
   YS.list = async function (dir) {
@@ -403,11 +435,11 @@
   /** Полная выгрузка локальных данных на Диск (снимок) */
   YS.push = async function (store) {
     await YS.checkAuth();
-    await YS.ensureDir(DIR);
+    const dir = await YS.ensureDir();   // выбранная папка (app:/ или запасная)
     const snap = await YS.buildSnapshot(store);
     const text = JSON.stringify(snap);
     const name = SNAPSHOT;
-    await YS.upload(name, text, DIR);
+    await YS.upload(name, text, dir);
     YS.setLastSync();
     return { bytes: text.length, audits: snap.audits.length, templates: snap.templates.length, name };
   };
@@ -415,7 +447,8 @@
   /** Забрать снимок с Диска и слить с локальными */
   YS.pull = async function (store) {
     await YS.checkAuth();
-    const files = await YS.list(DIR);
+    const dir = await YS.ensureDir();   // выбранная папка (app:/ или запасная)
+    const files = await YS.list(dir);
     const snap = files.find((f) => f.name === SNAPSHOT);
     if (!snap) throw new Error('На Диске пока нет данных этого приложения. Сначала загрузите.');
     const res = await YS.download(snap.path);
@@ -429,8 +462,8 @@
   /** Обмен «туда и обратно» одним нажатием: сначала забрать чужое, потом отдать своё */
   YS.sync = async function (store) {
     await YS.checkAuth();
-    await YS.ensureDir(DIR);
-    const files = await YS.list(DIR);
+    const dir = await YS.ensureDir();   // выбранная папка (app:/ или запасная)
+    const files = await YS.list(dir);
     const snap = files.find((f) => f.name === SNAPSHOT);
     let pullStats = null;
     if (snap) {
