@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b2033">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Чек-листы расширенного аудита — ООО «Презент упаковка»</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/mobile.css">
+</head>
+<body>
+<div class="app">
+  <!-- Меню: на компьютере — слева, на телефоне — снизу -->
+  <aside class="sidebar" id="sidebar">
+    <div class="logo">
+      <img src="img/logo.png" alt="ML GROUP" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+      <div class="logo-fallback" style="display:none">ML GROUP</div>
+    </div>
+    <div class="app-title">Расширенный аудит</div>
+    <nav class="nav" id="nav">
+      <button data-view="audits" class="active" title="Чек-листы">
+        <span class="ico">📋</span><span class="lbl">Чек-листы</span>
+        <span class="badge" id="badge-audits">0</span></button>
+      <button data-view="new" title="Новый аудит">
+        <span class="ico">＋</span><span class="lbl">Новый аудит</span></button>
+      <button data-view="archive" title="Архив">
+        <span class="ico">🗂</span><span class="lbl">Архив</span></button>
+      <button data-view="summary" title="Итоговая таблица">
+        <span class="ico">📊</span><span class="lbl">Итоги</span></button>
+      <button data-view="digest" title="Сводки и дайджест">
+        <span class="ico">📄</span><span class="lbl">Сводки</span></button>
+      <button data-view="sync" title="Синхронизация с Яндекс.Диском">
+        <span class="ico">☁</span><span class="lbl">Диск</span>
+        <span class="badge sync-ind hidden" id="badge-sync">✓</span></button>
+    </nav>
+    <div class="side-spacer"></div>
+    <div class="side-foot">
+      <b>ООО «Презент упаковка»</b>
+      Внутренний аудит · 2026
+    </div>
+  </aside>
+
+  <div class="content">
+    <header class="topbar" id="topbar">
+      <div class="crumbs" id="crumbs"><b>Чек-листы</b></div>
+      <div class="spacer"></div>
+      <div class="topbar-actions" id="top-actions">
+        <button class="btn" id="btn-import-top"><span class="ico">↓</span> Импорт</button>
+        <button class="btn" id="btn-export-top"><span class="ico">⬇</span> Экспорт</button>
+      </div>
+    </header>
+
+    <main class="main" id="root">
+      <div class="empty-hint">Загрузка…</div>
+    </main>
+  </div>
+</div>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="js/01-xlsxio.js"></script>
+<script src="js/02-checklist.js"></script>
+<script src="js/03-export.js"></script>
+<script src="js/04-summary.js"></script>
+<script src="js/05-photos.js"></script>
+<script src="js/06-digest.js"></script>
+<script src="js/07-sync.js"></script>
+<script src="js/10-app.js"></script>
+</body>
+</html>
