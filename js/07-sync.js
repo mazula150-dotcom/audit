@@ -310,37 +310,48 @@
   };
 
   /**
-   * Скачать файл с Диска.
+   * Получить ссылку на скачивание файла с Диска.
    *
-   * ВАЖНО про CORS: обычный способ (запросить ссылку /resources/download
-   * и сходить по ней) в браузере НЕ работает — ссылка ведёт на
-   * downloader.*.yandex.ru, а он не отдаёт заголовки Access-Control-Allow-Origin,
-   * и браузер блокирует чтение («Failed to fetch»).
+   * ВАЖНО про CORS: сама ссылка ведёт на downloader.*.yandex.ru, который
+   * НЕ отдаёт Access-Control-Allow-Origin. Поэтому браузер не может прочитать
+   * файл через fetch («Failed to fetch»). Но обычная навигация (открыть ссылку
+   * в окне/вкладке) CORS не подчиняется — файл благополучно скачается.
+   */
+  YS.downloadLink = async function (path) {
+    const linkRes = await apiFetch('/resources/download?path=' + encodeURIComponent(path));
+    if (!linkRes.ok) throw await apiError(linkRes, 'Ссылка на файл');
+    const j = await linkRes.json();
+    return j.href;
+  };
+
+  /**
+   * Скачать файл и получить его содержимое строкой.
    *
-   * Рабочий путь — эндпоинт /resources/content: он отдаёт содержимое файла
-   * напрямую и CORS поддерживает. Используем его.
+   * Сначала пробуем /resources/content (отдаёт содержимое напрямую и CORS
+   * поддерживает). Если он не сработал — сообщаем вызывающему коду, что нужно
+   * скачать файл через окно браузера (см. downloadLink).
    */
   YS.download = async function (path) {
-    const res = await apiFetch('/resources/content?path=' + encodeURIComponent(path));
-    if (res.ok) return res;
-
-    // Если content не сработал (старое поведение API) — пробуем через ссылку
-    if (res.status === 404 || res.status === 400) {
-      const linkRes = await apiFetch('/resources/download?path=' + encodeURIComponent(path));
-      if (!linkRes.ok) throw await apiError(linkRes, 'Скачивание');
-      const j = await linkRes.json();
-      let fileRes;
-      try {
-        fileRes = await fetch(j.href);
-      } catch (e) {
-        throw new Error('Диск не отдаёт файл браузеру (ограничение CORS). ' +
-          'Попробуйте ещё раз или воспользуйтесь резервной копией файлом.');
-      }
-      if (!fileRes.ok) throw new Error('Не удалось скачать файл: ' + fileRes.status);
-      return fileRes;
+    let res = null;
+    try {
+      res = await apiFetch('/resources/content?path=' + encodeURIComponent(path));
+    } catch (e) {
+      res = null;
     }
-    throw await apiError(res, 'Скачивание');
+    if (res && res.ok) return res;
+
+    // Прямое чтение недоступно (CORS) — сигнализируем об этом специальной ошибкой
+    const err = new Error('NEED_MANUAL_DOWNLOAD');
+    err.code = 'NEED_MANUAL_DOWNLOAD';
+    err.status = res ? res.status : 0;
+    throw err;
   };
+
+  /** Прямое чтение файла доступно? (проверяется один раз) */
+  let contentOk = null;
+  YS.canReadDirect = function () { return contentOk !== false; };
+  YS._markContentBroken = function () { contentOk = false; };
+  YS._markContentOk = function () { contentOk = true; };
 
   YS.DIR = DIR;
   YS.LS = LS;
@@ -462,15 +473,43 @@
     return { bytes: text.length, audits: snap.audits.length, templates: snap.templates.length, name };
   };
 
-  /** Забрать снимок с Диска и слить с локальными */
-  YS.pull = async function (store) {
+  /** Найти файл снимка в папке синхронизации */
+  YS.findSnapshot = async function () {
     await YS.checkAuth();
-    const dir = await YS.ensureDir();   // выбранная папка (app:/ или запасная)
+    const dir = await YS.ensureDir();
     const files = await YS.list(dir);
     const snap = files.find((f) => f.name === SNAPSHOT);
-    if (!snap) throw new Error('На Диске пока нет данных этого приложения. Сначала загрузите.');
-    const res = await YS.download(snap.path);
-    const text = await res.text();
+    return snap || null;
+  };
+
+  /**
+   * Прочитать снимок с Диска и слить с локальными.
+   *
+   * Пробует прямое чтение. Если браузер не может прочитать файл (CORS),
+   * бросает ошибку с кодом NEED_MANUAL_DOWNLOAD — интерфейс предложит
+   * скачать файл в новой вкладке и загрузить его обратно.
+   */
+  YS.pull = async function (store) {
+    await YS.checkAuth();
+    const dir = await YS.ensureDir();
+    const files = await YS.list(dir);
+    const snap = files.find((f) => f.name === SNAPSHOT);
+    if (!snap) throw new Error('На Диске пока нет данных. Сначала выгрузите свои.');
+
+    let text;
+    try {
+      const res = await YS.download(snap.path);
+      YS._markContentOk();
+      text = await res.text();
+    } catch (e) {
+      if (e.code === 'NEED_MANUAL_DOWNLOAD') {
+        YS._markContentBroken();
+        e.message = 'Диск не отдаёт файл прямо в браузер (ограничение CORS). ' +
+          'Нажмите «Скачать базу с Диска» — файл скачается, затем загрузите его кнопкой «Загрузить копию».';
+        e.snapPath = snap.path;
+      }
+      throw e;
+    }
     const parsed = YS.parseSnapshot(text);
     const stats = await YS.merge(store, parsed);
     YS.setLastSync();
@@ -479,18 +518,16 @@
 
   /** Обмен «туда и обратно» одним нажатием: сначала забрать чужое, потом отдать своё */
   YS.sync = async function (store) {
-    await YS.checkAuth();
-    const dir = await YS.ensureDir();   // выбранная папка (app:/ или запасная)
-    const files = await YS.list(dir);
-    const snap = files.find((f) => f.name === SNAPSHOT);
     let pullStats = null;
-    if (snap) {
-      const res = await YS.download(snap.path);
-      const parsed = YS.parseSnapshot(await res.text());
-      pullStats = await YS.merge(store, parsed);
+    let pullError = null;
+    try {
+      pullStats = await YS.pull(store);
+    } catch (e) {
+      // нет файла на Диске — это нормально (первая выгрузка)
+      if (!/пока нет данных/.test(e.message)) pullError = e;
     }
     const pushInfo = await YS.push(store);
-    return { pull: pullStats, push: pushInfo };
+    return { pull: pullStats, push: pushInfo, pullError };
   };
 
   /* -------------------------------------------------------------

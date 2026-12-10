@@ -1646,7 +1646,8 @@
       (connected
         ? '<button class="btn primary" id="sync-now">☁ Синхронизировать сейчас</button>' +
           '<button class="btn" id="sync-push">⬆ Только выгрузить</button>' +
-          '<button class="btn" id="sync-pull">⬇ Только забрать</button>' +
+          '<button class="btn" id="sync-pull">⬇ Забрать с Диска</button>' +
+          '<button class="btn" id="sync-dl">⬇ Скачать базу файлом</button>' +
           '<button class="btn ghost" id="sync-check">Проверить связь</button>' +
           '<button class="btn danger" id="sync-logout">Выйти</button>'
         : (configured
@@ -1752,13 +1753,22 @@
       try {
         const r = await YS.sync(Store);
         await refreshData();
-        let msg = 'Готово. Выгружено чек-листов: ' + r.push.audits + ', шаблонов: ' + r.push.templates + '.';
+        let msg = 'Выгружено на Диск: чек-листов ' + r.push.audits +
+          ', шаблонов: ' + r.push.templates + '.';
         if (r.pull) {
           msg += ' Получено с Диска: новых ' + r.pull.added + ', обновлено ' + r.pull.updated +
             ', без изменений ' + r.pull.skipped + '.';
         }
-        syncLog('ok', msg);
-        toast('Синхронизация выполнена', 'ok');
+        if (r.pullError) {
+          // выгрузка прошла, но прочитать файл с Диска браузер не смог
+          syncLog('warn', msg + ' Забрать данные с Диска автоматически не удалось: ' +
+            'браузер не может прочитать файл с серверов Диска. Нажмите «Скачать базу файлом», ' +
+            'затем «Загрузить копию».');
+          setTimeout(() => { openDiskDownload().catch(() => {}); }, 150);
+        } else {
+          syncLog('ok', msg);
+          toast('Синхронизация выполнена', 'ok');
+        }
         updateSyncBadge();
         renderSync(root);
       } catch (e) {
@@ -1787,7 +1797,24 @@
           ', без изменений ' + st.skipped + '. Шаблонов добавлено: ' + st.templatesAdded + '.');
         toast('Данные получены с Диска', 'ok');
         updateSyncBadge();
-      } catch (e) { syncLog('err', e.message); } finally { done(); }
+      } catch (e) {
+        syncLog('err', e.message);
+        // браузер не может прочитать файл напрямую — предлагаем скачать его
+        if (e.code === 'NEED_MANUAL_DOWNLOAD' || e.snapPath) {
+          setTimeout(() => { openDiskDownload(e.snapPath).catch(() => {}); }, 150);
+        }
+      } finally { done(); }
+    });
+
+    const dlBase = $('#sync-dl');
+    if (dlBase) dlBase.addEventListener('click', async () => {
+      const done = busy(dlBase, 'Подготовка…');
+      try {
+        await openDiskDownload();
+        toast('Файл скачивается. Затем нажмите «Загрузить копию» и выберите его.', 'ok');
+      } catch (e) {
+        syncLog('err', e.message);
+      } finally { done(); }
     });
 
     const out = $('#sync-logout');
@@ -1832,8 +1859,34 @@
     });
   }
 
+  /**
+   * Скачать файл базы с Диска обычной навигацией браузера.
+   *
+   * Почему так: браузер не может прочитать файл с серверов Яндекс.Диска
+   * через fetch (там нет CORS-заголовков), но обычное скачивание по ссылке
+   * работает всегда. Файл попадёт в «Загрузки», после чего его можно
+   * загрузить кнопкой «Загрузить копию».
+   */
+  async function openDiskDownload(snapPath) {
+    let link;
+    if (snapPath) {
+      link = await YS.downloadLink(snapPath);
+    } else {
+      const snap = await YS.findSnapshot();
+      if (!snap) throw new Error('На Диске пока нет файла с данными. Сначала выгрузите свои.');
+      link = await YS.downloadLink(snap.path);
+    }
+    // обычная навигация: CORS не применяется, файл скачается
+    const a = document.createElement('a');
+    a.href = link;
+    a.rel = 'noopener';
+    a.download = '';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 0);
+  }
+
   function fmtBytes(n) {
-    n = Number(n) || 0;
     if (n < 1024) return n + ' Б';
     if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' КБ';
     if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' МБ';
