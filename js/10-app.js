@@ -1657,7 +1657,7 @@
 
       (connected ? '<div class="legend mt12"><span>Последняя синхронизация: <b>' +
         (last ? new Date(last).toLocaleString('ru-RU') : 'ещё не выполнялась') + '</b></span>' +
-        '<span>Папка на Диске: <code>Приложения / … / audit-sync</code></span></div>' : '') +
+        '<span>Папка на Диске: <code>Определяется автоматически</code></span></div>' : '') +
 
       '<div id="sync-log" class="mt12"></div>' +
       '</div></div>' +
