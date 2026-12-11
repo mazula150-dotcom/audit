@@ -1602,91 +1602,105 @@
    * 15. Синхронизация с Яндекс.Диском
    * =========================================================== */
   function renderSync(root) {
-    const token = YS.getToken();
-    const clientId = YS.getClientId();
-    const login = YS.getLogin();
-    const last = YS.getLastSync();
-    const connected = !!token;
-    const configured = YS.isConfigured();
     const cfg = window.APP_CONFIG || {};
+    const provider = cfg.syncProvider || 'github';
+    const ghOk = !!(window.GS && GS.isConnected());
+    const ghLogin = window.GS ? GS.getLogin() : '';
+    const ghLast = window.GS ? GS.getLastSync() : 0;
+    const ghGist = window.GS ? GS.getGistId() : '';
 
-    root.innerHTML =
-      '<div class="card"><div class="card-head"><h2>Синхронизация</h2>' +
-      '<span class="sub">единая база на Яндекс.Диске</span>' +
-      '<div class="right">' + (connected
-        ? '<span class="sync-badge on"><span class="sync-dot"></span> ' + (login ? login : 'подключено') + '</span>'
+    const ydOk = !!(window.YS && YS.getToken());
+    const ydLogin = window.YS ? YS.getLogin() : '';
+    const ydLast = window.YS ? YS.getLastSync() : 0;
+
+    // ── блок GitHub ─────────────────────────────────────────────
+    const ghCard =
+      '<div class="card"><div class="card-head"><h2>Синхронизация между устройствами</h2>' +
+      '<span class="sub">GitHub · работает автоматически</span>' +
+      '<div class="right">' + (ghOk
+        ? '<span class="sync-badge on"><span class="sync-dot"></span> ' + esc(ghLogin || 'подключено') + '</span>'
         : '<span class="sync-badge"><span class="sync-dot"></span> не подключён</span>') + '</div></div>' +
       '<div class="card-body">' +
 
-      // --- состояние ---
-      (connected
-        ? '<div class="info-box">База загружается автоматически при каждом открытии приложения' +
-          (cfg.autoSyncMinutes ? ' и обновляется в фоне каждые ' + esc(cfg.autoSyncMinutes) + ' мин' : '') +
-          '. Ваши правки отправляются на Диск сами.</div>'
-        : (configured
-          ? '<div class="info-box">Приложение уже настроено на ваш Яндекс.Диск. ' +
-            'Нажмите «Войти в Яндекс» — и база подгрузится с Диска. ' +
-            'На других устройствах достаточно повторить вход один раз.</div>'
-          : '<div class="warn-box">Client ID не задан. Каждый раз вводить его вручную не нужно — ' +
-            'впишите его <b>один раз</b> в файл <code>js/00-config.js</code> ' +
-            '(<code>yandexClientId: \'ваш_client_id\'</code>), и приложение само будет ' +
-            'предлагать вход на любом устройстве.</div>')) +
+      (ghOk
+        ? '<div class="info-box">Данные загружаются автоматически при каждом открытии приложения' +
+          (cfg.autoSyncMinutes ? ' и обновляются в фоне каждые ' + esc(cfg.autoSyncMinutes) + ' мин' : '') +
+          '. Ваши правки отправляются в облако сами.</div>'
+        : '<div class="info-box">Один раз введите <b>токен GitHub</b> — и данные будут ' +
+          'синхронизироваться сами между телефоном и компьютером. ' +
+          'Токен создаётся за минуту: <a href="https://github.com/settings/tokens/new?scopes=gist&description=Audit%20app" ' +
+          'target="_blank" rel="noopener">github.com/settings/tokens</a> ' +
+          '(достаточно галочки <b>gist</b>).</div>') +
 
-      // --- Client ID (показываем, но не требуем ввода, если он в конфиге) ---
-      (configured
-        ? '<div class="legend mt12"><span>Client ID: <code>' + esc(clientId) + '</code></span>' +
-          '<span>Redirect URI: <code style="word-break:break-all">' + esc(String(location.href).split('#')[0]) + '</code></span></div>'
-        : '<div class="grid2 mt12"><div class="field" style="grid-column:1/-1">' +
-          '<label>Client ID приложения Яндекс OAuth</label>' +
-          '<input class="input" id="sync-clientid" placeholder="например, c46f0c53093440c39f12eff95a9f2f93" value="' + esc(clientId) + '">' +
-          '<span class="muted" style="font-size:12px">Redirect URI в настройках приложения укажите такой же, как адрес этой страницы: ' +
-          '<code style="word-break:break-all">' + esc(String(location.href).split('#')[0]) + '</code></span></div></div>') +
+      (ghOk ? '' :
+        '<div class="grid2 mt12"><div class="field" style="grid-column:1/-1">' +
+        '<label>Токен GitHub (право «gist»)</label>' +
+        '<input class="input" id="gh-token" type="password" placeholder="ghp_… или github_pat_…" ' +
+        'autocomplete="off" spellcheck="false">' +
+        '<span class="muted" style="font-size:12px">Токен хранится только в этом браузере ' +
+        'и передаётся напрямую в GitHub.</span></div></div>') +
 
       '<div class="flex mt12">' +
-      (connected
-        ? '<button class="btn primary" id="sync-now">☁ Синхронизировать сейчас</button>' +
-          '<button class="btn" id="sync-push">⬆ Только выгрузить</button>' +
-          '<button class="btn" id="sync-pull">⬇ Забрать с Диска</button>' +
-          '<button class="btn" id="sync-dl">⬇ Скачать базу файлом</button>' +
-          '<button class="btn ghost" id="sync-check">Проверить связь</button>' +
-          '<button class="btn danger" id="sync-logout">Выйти</button>'
-        : (configured
-          ? '<button class="btn primary" id="sync-connect">Войти в Яндекс</button>'
-          : '<button class="btn primary" id="sync-connect">Подключить Яндекс.Диск</button>' +
-            '<button class="btn" id="sync-check-id">Проверить Client ID</button>')) +
+      (ghOk
+        ? '<button class="btn primary" id="gh-now">☁ Синхронизировать сейчас</button>' +
+          '<button class="btn" id="gh-pull">⬇ Забрать изменения</button>' +
+          '<button class="btn" id="gh-push">⬆ Выгрузить свои</button>' +
+          '<button class="btn ghost" id="gh-check">Проверить связь</button>' +
+          '<button class="btn danger" id="gh-logout">Выйти</button>'
+        : '<button class="btn primary" id="gh-connect">Подключить GitHub</button>') +
       '</div>' +
 
-      (connected ? '<div class="legend mt12"><span>Последняя синхронизация: <b>' +
-        (last ? new Date(last).toLocaleString('ru-RU') : 'ещё не выполнялась') + '</b></span>' +
-        '<span>Папка на Диске: <code>Определяется автоматически</code></span></div>' : '') +
+      (ghOk ? '<div class="legend mt12"><span>Последняя синхронизация: <b>' +
+        (ghLast ? new Date(ghLast).toLocaleString('ru-RU') : 'ещё не выполнялась') + '</b></span>' +
+        '<span>Хранилище: приватный Gist' + (ghGist ? ' <code>' + esc(ghGist.slice(0, 8)) + '…</code>' : '') + '</span></div>' : '') +
 
       '<div id="sync-log" class="mt12"></div>' +
-      '</div></div>' +
+      '</div></div>';
 
+    // ── блок Яндекс.Диска (свернуть, если не используется) ─────────
+    const ydCard = provider === 'yandex'
+      ? '<div class="card"><div class="card-head"><h2>Яндекс.Диск</h2>' +
+        '<span class="sub">запасной канал — только выгрузка</span></div>' +
+        '<div class="card-body"><div class="warn-box">Серверы Яндекс.Диска не отдают ' +
+        'CORS-заголовки, поэтому браузер может <b>выгрузить</b> данные на Диск, но не может ' +
+        'прочитать их обратно. Для полноценного обмена используйте GitHub.</div>' +
+        '<div class="flex mt12">' +
+        (ydOk
+          ? '<button class="btn" id="sync-push">⬆ Выгрузить на Диск</button>' +
+            '<button class="btn ghost" id="sync-check">Проверить связь</button>' +
+            '<button class="btn danger" id="sync-logout">Выйти</button>'
+          : '<button class="btn" id="sync-connect">Подключить Яндекс.Диск</button>') +
+        '</div></div></div>'
+      : '';
+
+    // ── резервная копия файлом ────────────────────────────────────
+    const bkCard =
       '<div class="card"><div class="card-head"><h2>Резервная копия файлом</h2>' +
-      '<span class="sub">работает и без Диска — удобно перенести данные на другой компьютер</span></div>' +
+      '<span class="sub">работает всегда, даже без интернета</span></div>' +
       '<div class="card-body"><div class="flex">' +
       '<button class="btn" id="bk-download">⬇ Скачать копию (.json)</button>' +
       '<button class="btn" id="bk-upload">⬆ Загрузить копию</button>' +
-      '</div><div class="muted mt8" style="font-size:12.5px">В копию входят все чек-листы с фотографиями и шаблоны формата Excel. ' +
-      'При загрузке данные <b>добавляются</b>: записи с более свежей датой изменения заменяют старые.</div>' +
-      '</div></div>' +
-
-      '<div class="card"><div class="card-head"><h2>Как это работает</h2></div>' +
-      '<div class="card-body muted" style="font-size:13px;line-height:1.65">' +
-      '1. Client ID вписан в файл <code>js/00-config.js</code> один раз — на всех устройствах ' +
-      'он подставляется сам, вводить его вручную не нужно.<br>' +
-      '2. На каждом устройстве достаточно <b>один раз</b> нажать «Войти в Яндекс» ' +
-      '(логин и пароль Яндекса). После этого база с Диска подгружается автоматически ' +
-      'при каждом открытии приложения.<br>' +
-      '3. При объединении побеждает запись с более свежей датой изменения — правки ' +
-      'с телефона не затираются компьютером.<br>' +
-      '4. Изменения отправляются на Диск автоматически, а также обновляются в фоне.' +
+      '</div><div class="muted mt8" style="font-size:12.5px">В копию входят все чек-листы ' +
+      'с фотографиями и шаблоны формата Excel. При загрузке данные <b>добавляются</b>: ' +
+      'записи с более свежей датой изменения заменяют старые.</div>' +
       '</div></div>';
 
+    // ── как это работает ──────────────────────────────────────────
+    const helpCard =
+      '<div class="card"><div class="card-head"><h2>Как это работает</h2></div>' +
+      '<div class="card-body muted" style="font-size:13px;line-height:1.65">' +
+      '1. Введите токен GitHub один раз на каждом устройстве (телефон и компьютер).<br>' +
+      '2. Дальше всё автоматически: открыли приложение — данные подтянулись, ' +
+      'изменили чек-лист — правки ушли в облако.<br>' +
+      '3. При объединении побеждает запись с более свежей датой изменения, ' +
+      'поэтому правки с телефона не затираются компьютером.<br>' +
+      '<b>Где хранятся данные:</b> в вашем приватном Gist на GitHub — он виден только вам.<br>' +
+      '<b>Конфиденциальность:</b> токен не покидает браузер и передаётся только в GitHub.' +
+      '</div></div>';
+
+    root.innerHTML = ghCard + ydCard + bkCard + helpCard;
     bindSyncEvents(root);
   }
-
   function syncLog(kind, text) {
     const box = $('#sync-log');
     if (!box) return;
@@ -1703,188 +1717,169 @@
   }
 
   function bindSyncEvents(root) {
-    const cid = $('#sync-clientid');
-    if (cid) cid.addEventListener('change', () => {
-      YS.setClientId(cid.value);
-      toast('Client ID сохранён', 'ok');
-    });
-
-    const connect = $('#sync-connect');
-    if (connect) connect.addEventListener('click', () => {
-      const input = $('#sync-clientid');
-      const typed = input ? (input.value || '').trim() : '';
-      const id = typed || YS.getClientId();     // если Client ID в config.js — поле не нужно
-      if (!id) { syncLog('err', 'Укажите Client ID приложения.'); return; }
-      if (typed) YS.setClientId(typed);
-      const r = YS.authorize(id);
-      if (r.blocked) {
-        syncLog('err', 'Браузер заблокировал окно авторизации. Откройте вручную: ' + r.url);
-      } else {
-        syncLog('', 'В открывшемся окне разрешите доступ к Диску. После этого вернитесь ' +
-          'на эту страницу — база загрузится автоматически.');
-      }
-    });
-
-    const checkId = $('#sync-check-id');
-    if (checkId) checkId.addEventListener('click', () => {
-      const input = $('#sync-clientid');
-      const id = ((input && input.value) || '').trim();
-      if (!id) { syncLog('err', 'Укажите Client ID приложения.'); return; }
-      YS.setClientId(id);
-      syncLog('ok', 'Client ID сохранён. Чтобы он подставлялся сам на всех устройствах, ' +
-        'впишите его в файл js/00-config.js → yandexClientId.');
-    });
-
-    const check = $('#sync-check');
-    if (check) check.addEventListener('click', async () => {
-      const done = busy(check, 'Проверка…');
+    /* ---------- GitHub: подключение ---------- */
+    const ghConnect = $('#gh-connect');
+    if (ghConnect) ghConnect.addEventListener('click', async () => {
+      const input = $('#gh-token');
+      const tok = input ? String(input.value || '').trim() : '';
+      if (!tok) { syncLog('err', 'Вставьте токен GitHub.'); return; }
+      const done = busy(ghConnect, 'Проверка…');
       try {
-        const info = await YS.checkAuth();
-        syncLog('ok', 'Связь есть. Аккаунт: ' + (info.login || '—') +
-          (info.total ? ' · занято ' + fmtBytes(info.used) + ' из ' + fmtBytes(info.total) : ''));
-      } catch (e) {
-        syncLog('err', e.message);
-      } finally { done(); }
-    });
-
-    const now = $('#sync-now');
-    if (now) now.addEventListener('click', async () => {
-      const done = busy(now, 'Синхронизация…');
-      try {
-        const r = await YS.sync(Store);
-        await refreshData();
-        let msg = 'Выгружено на Диск: чек-листов ' + r.push.audits +
-          ', шаблонов: ' + r.push.templates + '.';
-        if (r.pull) {
-          msg += ' Получено с Диска: новых ' + r.pull.added + ', обновлено ' + r.pull.updated +
-            ', без изменений ' + r.pull.skipped + '.';
-        }
-        if (r.pullError) {
-          // выгрузка прошла, но прочитать файл с Диска браузер не смог
-          syncLog('warn', msg + ' Забрать данные с Диска автоматически не удалось: ' +
-            'браузер не может прочитать файл с серверов Диска. Нажмите «Скачать базу файлом», ' +
-            'затем «Загрузить копию».');
-          setTimeout(() => { openDiskDownload().catch(() => {}); }, 150);
-        } else {
-          syncLog('ok', msg);
-          toast('Синхронизация выполнена', 'ok');
+        GS.setToken(tok);
+        const u = await GS.checkAuth();
+        toast('GitHub подключён: ' + (u.login || ''), 'ok');
+        // сразу подтягиваем данные из облака
+        try {
+          const r = await GS.sync(Store);
+          await refreshData();
+          const got = r.pull ? r.pull.added + r.pull.updated : 0;
+          toast(got > 0 ? 'Загружено из облака записей: ' + got : 'Данные отправлены в облако', 'ok');
+        } catch (e) {
+          console.warn('first sync', e);
         }
         updateSyncBadge();
         renderSync(root);
+        startAutoSyncIfNeeded();
       } catch (e) {
-        console.error(e);
+        GS.setToken('');
         syncLog('err', e.message);
+        toast('Не удалось подключить GitHub', 'err');
       } finally { done(); }
     });
 
-    const push = $('#sync-push');
-    if (push) push.addEventListener('click', async () => {
-      const done = busy(push, 'Выгрузка…');
+    /* ---------- GitHub: синхронизация ---------- */
+    const ghNow = $('#gh-now');
+    if (ghNow) ghNow.addEventListener('click', async () => {
+      const done = busy(ghNow, 'Синхронизация…');
       try {
-        const r = await YS.push(Store);
-        syncLog('ok', 'Выгружено на Диск: чек-листов ' + r.audits + ', шаблонов ' + r.templates + ' (' + fmtBytes(r.bytes) + ').');
-        toast('Данные выгружены на Диск', 'ok');
+        const r = await GS.sync(Store);
+        await refreshData();
+        let msg = 'Выгружено в облако: чек-листов ' + r.push.audits +
+          ', шаблонов ' + r.push.templates + '.';
+        if (r.pull) {
+          msg += ' Получено: новых ' + r.pull.added + ', обновлено ' + r.pull.updated +
+            ', без изменений ' + r.pull.skipped + '.';
+        }
+        syncLog('ok', msg);
+        toast('Синхронизация выполнена', 'ok');
+        updateSyncBadge();
+        renderSync(root);
       } catch (e) { syncLog('err', e.message); } finally { done(); }
     });
 
-    const pull = $('#sync-pull');
-    if (pull) pull.addEventListener('click', async () => {
-      const done = busy(pull, 'Загрузка…');
+    const ghPull = $('#gh-pull');
+    if (ghPull) ghPull.addEventListener('click', async () => {
+      const done = busy(ghPull, 'Загрузка…');
       try {
-        const st = await YS.pull(Store);
+        const st = await GS.pull(Store);
         await refreshData();
-        syncLog('ok', 'Получено с Диска: новых ' + st.added + ', обновлено ' + st.updated +
-          ', без изменений ' + st.skipped + '. Шаблонов добавлено: ' + st.templatesAdded + '.');
-        toast('Данные получены с Диска', 'ok');
+        syncLog('ok', 'Получено из облака: новых ' + st.added + ', обновлено ' + st.updated +
+          ', без изменений ' + st.skipped + '.');
+        toast('Данные получены', 'ok');
         updateSyncBadge();
-      } catch (e) {
-        syncLog('err', e.message);
-        // браузер не может прочитать файл напрямую — предлагаем скачать его
-        if (e.code === 'NEED_MANUAL_DOWNLOAD' || e.snapPath) {
-          setTimeout(() => { openDiskDownload(e.snapPath).catch(() => {}); }, 150);
-        }
-      } finally { done(); }
+      } catch (e) { syncLog('err', e.message); } finally { done(); }
     });
 
-    const dlBase = $('#sync-dl');
-    if (dlBase) dlBase.addEventListener('click', async () => {
-      const done = busy(dlBase, 'Подготовка…');
+    const ghPush = $('#gh-push');
+    if (ghPush) ghPush.addEventListener('click', async () => {
+      const done = busy(ghPush, 'Выгрузка…');
       try {
-        await openDiskDownload();
-        toast('Файл скачивается. Затем нажмите «Загрузить копию» и выберите его.', 'ok');
-      } catch (e) {
-        syncLog('err', e.message);
-      } finally { done(); }
+        const r = await GS.push(Store);
+        syncLog('ok', 'Выгружено: чек-листов ' + r.audits + ', шаблонов ' + r.templates +
+          ' (' + fmtBytes(r.bytes) + ').');
+        toast('Данные выгружены', 'ok');
+      } catch (e) { syncLog('err', e.message); } finally { done(); }
     });
 
-    const out = $('#sync-logout');
-    if (out) out.addEventListener('click', async () => {
-      if (!(await confirmDialog('Отключить Яндекс.Диск?', 'Локальные данные останутся на месте. Данные на Диске тоже не удаляются.', 'Отключить'))) return;
+    const ghCheck = $('#gh-check');
+    if (ghCheck) ghCheck.addEventListener('click', async () => {
+      const done = busy(ghCheck, 'Проверка…');
+      try {
+        const u = await GS.checkAuth();
+        syncLog('ok', 'Связь есть. Аккаунт GitHub: ' + (u.login || '—'));
+      } catch (e) { syncLog('err', e.message); } finally { done(); }
+    });
+
+    const ghOut = $('#gh-logout');
+    if (ghOut) ghOut.addEventListener('click', async () => {
+      if (!(await confirmDialog('Отключить синхронизацию?',
+        'Данные в облаке сохранятся. Чтобы снова включить, введите токен GitHub.', 'Отключить'))) return;
+      GS.logout();
+      GS.stopAuto();
+      updateSyncBadge();
+      renderSync(root);
+      toast('Синхронизация отключена');
+    });
+
+    /* ---------- Яндекс.Диск: запасной канал ---------- */
+    const syncConnect = $('#sync-connect');
+    if (syncConnect) syncConnect.addEventListener('click', () => {
+      const id = YS.getClientId();
+      if (!id) { syncLog('err', 'Client ID не задан в js/00-config.js.'); return; }
+      const r = YS.authorize(id);
+      if (r.blocked) syncLog('err', 'Браузер заблокировал окно. Откройте: ' + r.url);
+      else syncLog('', 'Разрешите доступ к Диску и вернитесь на эту страницу.');
+    });
+
+    const syncPush = $('#sync-push');
+    if (syncPush) syncPush.addEventListener('click', async () => {
+      const done = busy(syncPush, 'Выгрузка…');
+      try {
+        const r = await YS.push(Store);
+        syncLog('ok', 'Выгружено на Диск: чек-листов ' + r.audits + ', шаблонов ' + r.templates + '.');
+      } catch (e) { syncLog('err', e.message); } finally { done(); }
+    });
+
+    const syncCheck = $('#sync-check');
+    if (syncCheck) syncCheck.addEventListener('click', async () => {
+      const done = busy(syncCheck, 'Проверка…');
+      try {
+        const info = await YS.checkAuth();
+        syncLog('ok', 'Диск доступен. Аккаунт: ' + (info.login || '—'));
+      } catch (e) { syncLog('err', e.message); } finally { done(); }
+    });
+
+    const syncOut = $('#sync-logout');
+    if (syncOut) syncOut.addEventListener('click', async () => {
       YS.logout();
       updateSyncBadge();
       renderSync(root);
       toast('Диск отключён');
     });
 
-    const dl = $('#bk-download');
-    if (dl) dl.addEventListener('click', async () => {
-      const done = busy(dl, 'Подготовка…');
+    /* ---------- резервная копия ---------- */
+    const bkDown = $('#bk-download');
+    if (bkDown) bkDown.addEventListener('click', async () => {
+      const done = busy(bkDown, 'Подготовка…');
       try {
-        const r = await YS.downloadBackup(Store);
+        const r = await GS.downloadBackup(Store);
         saveBlob(new Blob([r.text], { type: 'application/json' }), r.name);
-        syncLog('ok', 'Копия сохранена: ' + r.name + ' (' + fmtBytes(r.text.length) + ', чек-листов: ' + r.snap.audits.length + ').');
+        syncLog('ok', 'Копия сохранена: ' + r.name + ' (' + fmtBytes(r.text.length) +
+          ', чек-листов: ' + r.snap.audits.length + ').');
       } catch (e) { syncLog('err', e.message); } finally { done(); }
     });
 
-    const up = $('#bk-upload');
-    if (up) up.addEventListener('click', () => {
+    const bkUp = $('#bk-upload');
+    if (bkUp) bkUp.addEventListener('click', () => {
       const inp = document.createElement('input');
       inp.type = 'file';
       inp.accept = '.json,application/json';
       inp.addEventListener('change', async () => {
         const f = inp.files && inp.files[0];
         if (!f) return;
-        const done = busy(up, 'Загрузка…');
+        const done = busy(bkUp, 'Загрузка…');
         try {
-          const text = await f.text();
-          const st = await YS.importBackup(Store, text);
+          const st = await GS.importBackup(Store, await f.text());
           await refreshData();
           syncLog('ok', 'Загружено: новых ' + st.added + ', обновлено ' + st.updated +
-            ', без изменений ' + st.skipped + '. Шаблонов добавлено: ' + st.templatesAdded + '.');
+            ', без изменений ' + st.skipped + '.');
           toast('Копия загружена', 'ok');
-          updateSyncBadge();
         } catch (e) { syncLog('err', e.message); } finally { done(); }
       });
       inp.click();
     });
   }
 
-  /**
-   * Скачать файл базы с Диска обычной навигацией браузера.
-   *
-   * Почему так: браузер не может прочитать файл с серверов Яндекс.Диска
-   * через fetch (там нет CORS-заголовков), но обычное скачивание по ссылке
-   * работает всегда. Файл попадёт в «Загрузки», после чего его можно
-   * загрузить кнопкой «Загрузить копию».
-   */
-  async function openDiskDownload(snapPath) {
-    let link;
-    if (snapPath) {
-      link = await YS.downloadLink(snapPath);
-    } else {
-      const snap = await YS.findSnapshot();
-      if (!snap) throw new Error('На Диске пока нет файла с данными. Сначала выгрузите свои.');
-      link = await YS.downloadLink(snap.path);
-    }
-    // обычная навигация: CORS не применяется, файл скачается
-    const a = document.createElement('a');
-    a.href = link;
-    a.rel = 'noopener';
-    a.download = '';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => a.remove(), 0);
-  }
 
   function fmtBytes(n) {
     if (n < 1024) return n + ' Б';
@@ -1896,8 +1891,9 @@
   function updateSyncBadge() {
     const b = $('#badge-sync');
     if (!b) return;
-    const on = !!YS.getToken();
-    b.classList.toggle('hidden', !on);
+    const gh = !!(window.GS && GS.isConnected());
+    const yd = !!(window.YS && YS.getToken());
+    b.classList.toggle('hidden', !(gh || yd));
   }
 
   /** Обработать возврат с oauth.yandex.ru (токен в адресной строке) */
@@ -1983,38 +1979,45 @@
   function maybeAutoLoad() {
     const cfg = window.APP_CONFIG || {};
     if (!cfg.autoLoad) return;
-    if (!YS.getToken()) return;          // не выполнен вход — не докучаем
+    if (!(window.GS && GS.isConnected())) return;   // нет входа — не докучаем
     if (State._autoLoading) return;
 
     State._autoLoading = true;
     const delay = Number(cfg.startDelay || 0);
     setTimeout(async () => {
       try {
-        const r = await YS.autoSync(Store);
+        const r = await GS.autoSync(Store);
         if (r) {
           await refreshData();
           render();
           const pulled = r.pull ? r.pull.added + r.pull.updated : 0;
           if (pulled > 0) {
-            toast('Загружено с Диска: ' + pulled + ' записей', 'ok');
+            toast('Загружено из облака: ' + pulled + ' записей', 'ok');
           }
         }
       } catch (e) {
         console.warn('auto sync:', e);
       } finally {
         State._autoLoading = false;
-        // фоновая синхронизация, чтобы другие устройства видели свежие данные
-        if (cfg.autoPush && cfg.autoSyncMinutes > 0 && !autoSyncStarted) {
-          autoSyncStarted = true;
-          YS.startAuto(Store, cfg.autoSyncMinutes);
-        }
+        startAutoSyncIfNeeded();
       }
     }, delay);
   }
 
+  /** Включить фоновую синхронизацию (один раз) */
+  function startAutoSyncIfNeeded() {
+    const cfg = window.APP_CONFIG || {};
+    if (autoSyncStarted) return;
+    if (!(window.GS && GS.isConnected())) return;
+    if (!cfg.autoPush || !(cfg.autoSyncMinutes > 0)) return;
+    autoSyncStarted = true;
+    GS.startAuto(Store, cfg.autoSyncMinutes);
+  }
+
   /** Обновлять «✓» в меню и статус при событиях автосинхронизации */
   function bindAutoSyncUi() {
-    YS.onAuto(async (evt) => {
+    if (!window.GS) return;
+    GS.onAuto(async (evt) => {
       if (evt.type === 'done') {
         await refreshData();
         const badge = $('#badge-sync');
@@ -2023,7 +2026,7 @@
         }
       } else if (evt.type === 'auth-lost') {
         updateSyncBadge();
-        toast('Доступ к Диску истёк — войдите заново в разделе «Диск».', 'err');
+        toast('Доступ к GitHub истёк — введите токен заново в разделе «Синхронизация».', 'err');
       }
     });
   }
@@ -2032,6 +2035,6 @@
 
   window.__app = {
     State, Store, refreshData, getDB, openDB, handleImportedFile, render, exportAudit,
-    setView, openAudit, renderSync, handleOAuthReturn, updateSyncBadge,
+    setView, openAudit, renderSync, handleOAuthReturn, updateSyncBadge, maybeAutoLoad,
   };
 })();
