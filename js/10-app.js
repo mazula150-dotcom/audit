@@ -1205,19 +1205,66 @@
     } catch (err) { return false; }
   }
 
-  async function addPhotos(row) {
-    const item = itemOf(row);
-    if (!item) return;
+  /** Это смартфон/планшет (узкий экран или сенсорный ввод)? */
+  function isTouchDevice() {
+    try {
+      if (navigator.maxTouchPoints && navigator.maxTouchPoints > 0 && window.innerWidth <= 900) return true;
+      if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')) return true;
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
+  /** Открыть системный выбор файлов: с камерой или без */
+  function pickImageFiles(row, useCamera) {
     const inp = document.createElement('input');
     inp.type = 'file';
     inp.accept = 'image/*';
-    inp.multiple = true;
+    if (useCamera) inp.capture = 'environment';   // сразу открыть камеру
+    else inp.multiple = true;
     inp.addEventListener('change', async () => {
       const files = Array.from(inp.files);
       if (!files.length) return;
       await addFilesToItem(row, files);
     });
     inp.click();
+  }
+
+  /**
+   * Кнопка «＋» у пункта.
+   * На телефоне спрашиваем: сфотографировать или выбрать из галереи.
+   * На компьютере — сразу выбор файлов (там камеры обычно нет).
+   */
+  async function addPhotos(row) {
+    const item = itemOf(row);
+    if (!item) return;
+
+    if (isTouchDevice()) {
+      const m = modal(
+        '<div class="modal-head"><h3>Добавить фото</h3>' +
+        '<button class="btn ghost sm" data-close>✕</button></div>' +
+        '<div class="modal-body">' +
+        '<div class="photo-pick">' +
+        '<button class="pick-btn primary" data-pick="camera">' +
+        '<span class="pick-ico">📷</span><b>Сделать фото</b>' +
+        '<span class="muted">открыть камеру</span></button>' +
+        '<button class="pick-btn" data-pick="gallery">' +
+        '<span class="pick-ico">🖼</span><b>Загрузить с диска</b>' +
+        '<span class="muted">выбрать файлы</span></button>' +
+        '</div>' +
+        '<div class="muted mt12" style="font-size:12.5px">' +
+        'Можно перетащить файлы на пункт или выбрать сразу несколько.</div>' +
+        '</div>', { });
+      m.el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-pick]');
+        if (!b) return;
+        m.close();
+        pickImageFiles(row, b.dataset.pick === 'camera');
+      });
+      return;
+    }
+
+    pickImageFiles(row, false);
   }
 
   function zoomImage(src) {
@@ -1922,7 +1969,24 @@
       '<b>Конфиденциальность:</b> токен не покидает браузер и передаётся только в GitHub.' +
       '</div></div>';
 
-    root.innerHTML = ghCard + ydCard + bkCard + helpCard;
+    // блок установки приложения (PWA)
+    const installCard = '<div class="card"><div class="card-head"><h2>Приложение на телефоне</h2>' +
+      '<span class="sub">работает как обычное приложение, без магазина</span></div>' +
+      '<div class="card-body"><div class="muted" style="font-size:13px;line-height:1.6">' +
+      'Нажмите «Установить» — на экране появится иконка «Аудит». ' +
+      'Если кнопки нет: в Chrome (Android) — меню ⋮ → «Установить приложение»; ' +
+      'в Safari (iPhone) — «Поделиться» → «На экран «Домой»».<br>' +
+      '<b>Важно:</b> после установки данные подтянутся из облака (GitHub) автоматически.' +
+      '</div><div class="flex mt12">' +
+      '<button class="btn primary" id="btn-install">⬇ Установить приложение</button>' +
+      '</div></div></div>';
+
+    root.innerHTML = ghCard + ydCard + bkCard + installCard + helpCard;
+    const instBtn = $('#btn-install');
+    if (instBtn) {
+      if (!(window.__installPrompt && window.__installPrompt.supported)) instBtn.classList.add('hidden');
+      instBtn.addEventListener('click', () => promptInstall());
+    }
     bindSyncEvents(root);
   }
   function syncLog(kind, text) {
@@ -2257,8 +2321,53 @@
 
   document.addEventListener('DOMContentLoaded', init);
 
+  /* =============================================================
+   * 17. PWA: service worker + установка приложения
+   * =========================================================== */
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    // на file:// service worker не работает — тихо пропускаем
+    if (!/^https?:/.test(location.protocol)) return;
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => { /* не критично */ });
+    });
+  }
+  registerServiceWorker();
+
+  // Кнопка «Установить приложение» (Chrome/Edge/Android)
+  window.__installPrompt = { deferred: null, supported: false };
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    window.__installPrompt.deferred = e;
+    window.__installPrompt.supported = true;
+    const btn = $('#btn-install');
+    if (btn) btn.classList.remove('hidden');
+    if (State.view === 'sync' || State.view === 'audits') render();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    window.__installPrompt.deferred = null;
+    const btn = $('#btn-install');
+    if (btn) btn.classList.add('hidden');
+    toast('Приложение установлено', 'ok');
+  });
+
+  /** Показать системное окно установки (вызывается из раздела «Диск»/меню) */
+  async function promptInstall() {
+    const p = window.__installPrompt && window.__installPrompt.deferred;
+    if (!p) {
+      toast('Установка недоступна: откройте сайт в Chrome/Edge (Android) или в Safari → «На экран «Домой»»', 'err');
+      return;
+    }
+    p.prompt();
+    try { await p.userChoice; } catch (e) { /* ignore */ }
+    window.__installPrompt.deferred = null;
+  }
+
   window.__app = {
     State, Store, refreshData, getDB, openDB, handleImportedFile, render, exportAudit,
     setView, openAudit, renderSync, handleOAuthReturn, updateSyncBadge, maybeAutoLoad,
+    promptInstall,
   };
 })();
