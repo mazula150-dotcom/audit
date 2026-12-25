@@ -187,11 +187,24 @@
       const scoreVal = it.score === null || it.score === undefined || it.score === '' ? null : Number(it.score);
       addChange(it.row, sc, cellXml(XIO.colLetter(sc) + it.row, styleFor(scoreCell), scoreVal));
 
-      // текст пункта: только при изменении (текст в шаблоне — исходный)
-      if (it.textEdited && it.text) {
-        addChange(it.row, tc, cellXml(XIO.colLetter(tc) + it.row, styleFor(textCell), it.text, true));
+      // Текст пункта («Точки, параметры контроля и требования», столбец B).
+      //
+      // ВАЖНО: текст пункта НИКОГДА не затираем.
+      //  • если он есть в приложении — пишем его (и правку, если она была);
+      //  • если в приложении его нет (старые данные, копия, сбой импорта) —
+      //    оставляем в файле тот текст, что был в шаблоне.
+      // Раньше в ветке «текста нет» ячейка очищалась (null) — и в выгрузке
+      // столбец B оказывался пустым.
+      if (it.text) {
+        const oldT = textCell ? (textCell.t === 's' ? sst[+textCell.v] : (textCell.is || textCell.v || '')) : '';
+        if (XIO.cleanText(oldT) !== XIO.cleanText(it.text) || !textCell) {
+          addChange(it.row, tc, cellXml(XIO.colLetter(tc) + it.row, styleFor(textCell), it.text, true));
+          it.textEdited = true;
+        }
       } else if (textCell && wantStyle && textCell.s !== wantStyle) {
-        addChange(it.row, tc, cellXml(XIO.colLetter(tc) + it.row, wantStyle, null));
+        // меняем только СТИЛЬ, текст не трогаем
+        const keepText = textCell.t === 's' ? sst[+textCell.v] : (textCell.is || textCell.v || '');
+        addChange(it.row, tc, cellXml(XIO.colLetter(tc) + it.row, wantStyle, keepText, true));
       }
 
       // комментарий
