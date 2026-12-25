@@ -201,3 +201,22 @@
 @media (max-width: 780px) {
   .sync-badge { font-size: 11px; padding: 2px 8px; }
 }
+
+
+/* --- быстрый поиск пунктов (телефон) --- */
+@media (max-width: 780px) {
+  .search-row .card-body { padding: 8px 10px; }
+  .search-row .flex { gap: 6px; align-items: center; }
+  /* иконка не нужна — освобождаем место под текст */
+  .search-row .flex > span:first-child { display: none !important; }
+  #nav-search {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-width: 0;
+    font-size: 16px;
+    padding: 11px 12px;
+    border-radius: 9px;
+  }
+  #nav-search-clear { flex: 0 0 auto; padding: 8px 10px; font-size: 14px; }
+  #nav-search-count { font-size: 11.5px; }
+}
