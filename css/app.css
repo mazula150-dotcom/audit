@@ -459,3 +459,10 @@ table.list-table tr[data-open]:hover td { background: #f0f7ff; }
 .pick-btn .pick-ico { font-size: 30px; line-height: 1; margin-bottom: 4px; }
 .pick-btn b { font-size: 15px; }
 .pick-btn .muted { font-size: 12px; }
+/* ---------------------------------------------------------------
+   Быстрый поиск пунктов в редакторе
+   ------------------------------------------------------------- */
+.search-row { border-left: 3px solid var(--accent); }
+.search-row .card-body { padding: 10px 14px; }
+#nav-search { font-size: 14px; }
+#nav-search-count { color: var(--muted); }
