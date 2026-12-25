@@ -893,7 +893,16 @@
       '<input class="input" id="f-commission" value="' + esc(a.commission || '') + '" placeholder="Фамилии через запятую"></div>' +
       '<div class="field"><label>Представитель участка</label>' +
       '<input class="input" id="f-rep" value="' + esc(a.representative || '') + '"></div>' +
+      '</div>' +
+      // строка быстрого поиска пунктов
+      '<div class="card search-row mt12"><div class="card-body" style="padding:10px 14px">' +
+      '<div class="flex" style="gap:10px;align-items:center">' +
+      '<span style="font-size:17px">🔎</span>' +
+      '<input class="input" id="nav-search" placeholder="Быстрый поиск пункта: текст, № или требование…" autocomplete="off" style="flex:1">' +
+      '<span class="muted" id="nav-search-count" style="font-size:12.5px;white-space:nowrap"></span>' +
+      '<button class="btn sm ghost" id="nav-search-clear" title="Очистить">✕</button>' +
       '</div></div></div>' +
+      '</div></div>' +
 
       '<div class="cmp mt16"><div>' +
       a.sections.map((s) => sectionHtml(s)).join('') +
@@ -1063,6 +1072,34 @@
       const next = a.items.find((i) => i.score === 0 || i.score === null);
       if (next) gotoItem(next.row); else toast('Нет пунктов с оценкой 0 или пустых', 'ok');
     });
+
+    /* ===== быстрый поиск пунктов ===== */
+    const searchBox = $('#nav-search');
+    if (searchBox) {
+      const applySearch = () => {
+        const q = (searchBox.value || '').toLowerCase().trim();
+        const items = $$('.item[data-row]');
+        let shown = 0;
+        items.forEach((el) => {
+          const it = a.items.find((x) => x.row === Number(el.dataset.row));
+          if (!it) return;
+          const hay = ((it.text || '') + ' ' + (it.doc || '') + ' ' + (it.num || '') + ' ' + (it.comment || '')).toLowerCase();
+          const hit = !q || hay.includes(q);
+          el.style.display = hit ? '' : 'none';
+          if (hit) shown++;
+        });
+        // пустые разделы прячем
+        $$('.section-block').forEach((blk) => {
+          const vis = Array.from(blk.querySelectorAll('.item[data-row]')).some((el) => el.style.display !== 'none');
+          blk.style.display = (!q || vis) ? '' : 'none';
+        });
+        const cnt = $('#nav-search-count');
+        if (cnt) cnt.textContent = q ? ('найдено: ' + shown) : '';
+      };
+      searchBox.addEventListener('input', applySearch);
+      const clearBtn = $('#nav-search-clear');
+      if (clearBtn) clearBtn.addEventListener('click', () => { searchBox.value = ''; applySearch(); searchBox.focus(); });
+    }
 
     $$('.section-title').forEach((t) => t.addEventListener('click', () => {
       const blk = t.closest('.section-block');
