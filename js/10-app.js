@@ -1309,17 +1309,13 @@
         '<div class="right"><input class="search" id="new-q" placeholder="Поиск по участку, коду…" value=""></div></div>' +
         '<div class="card-body" style="padding:0"><div class="kpi-wrap"><table class="kpi" id="new-table">' +
         '<thead><tr><th>Код</th><th class="left">Участок / наименование</th>' +
-        '<th>Последний аудит</th><th>Оценка</th><th></th></tr></thead><tbody>' +
+        '<th>Последний аудит</th><th></th></tr></thead><tbody>' +
         uniq.map((a) => {
-          const si = score(a);
-          const pct = si.count ? si.percent : null;
-          const lv = levelOf(pct);
           return '<tr data-copy="' + esc(a.id) + '" style="cursor:pointer" ' +
             'data-search="' + esc((a.code + ' ' + a.name).toLowerCase()) + '">' +
             '<td><b>' + esc(a.code) + '</b></td>' +
             '<td class="left">' + esc(a.name) + '</td>' +
             '<td>' + esc(fmtDate(a.auditDateSerial, a.date1904) || '—') + '</td>' +
-            '<td><span class="chip ' + pctClass(pct) + '">' + (pct === null ? '—' : pct.toFixed(1) + '%') + '</span></td>' +
             '<td><button class="btn sm primary" data-copy-btn="' + esc(a.id) + '" ' +
             'title="Создать новый аудит по этому чек-листу">＋ Новый</button></td></tr>';
         }).join('') +

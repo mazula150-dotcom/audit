@@ -384,17 +384,26 @@
       // координаты: слот s.row/col, ширина widthCols ячеек, высота heightRows строк
       const fromCol = s.col - 1;
       const fromRow = s.row - 1;
-      const slotW = Math.round(s.widthCols * COL_W * 9525);
-      const slotH = Math.round(s.heightRows * ROW_H * 9525);
-      const pad = 19000;
-      const availW = slotW - pad * 2;
-      const availH = slotH - pad * 2;
-      const ratio = parts.width && parts.height ? parts.width / parts.height : 4 / 3;
-      let w = availW;
-      let h = Math.round(w / ratio);
-      if (h > availH) { h = availH; w = Math.round(h * ratio); }
-      const offX = Math.round((slotW - w) / 2) + pad;
-      const offY = Math.round((slotH - h) / 2) + pad;
+      // Ширина колонки задана в «символах» (как в Excel): 1 символ ≈ 7 пикселей
+      // плюс 5 пикселей служебных. 1 пиксель = 9525 EMU.
+      // Раньше символы умножались на 9525 напрямую — фото выходило в 7 раз
+      // уже слота и не заполняло ячейку.
+      const colPx = (chars) => Math.round(chars * 7 + 5);
+      let slotWpx = 0;
+      for (let c = s.col; c < s.col + s.widthCols; c++) {
+        slotWpx += colPx(c === 1 ? 7 : COL_W);
+      }
+      const slotW = slotWpx * 9525;
+      // Высота строки в пунктах (pt): 1 pt = 12700 EMU
+      const slotH = Math.round(s.heightRows * ROW_H * 12700);
+      // Фото заполняет слот ЦЕЛИКОМ (как в Excel «Растянуть»): картинка
+      // растягивается по размеру ячейки, без пропорций и без полей.
+      // Раньше вписывалось с сохранением пропорций и отступами — из-за этого
+      // оставались пустые места, и выглядело как «не под размер ячейки».
+      const w = slotW;
+      const h = slotH;
+      const offX = 0;
+      const offY = 0;
 
       // ВАЖНО: дваCellAnchor считается от границ ячеек. Если «to» указывает на
       // ту же колонку/строку с тем же отступом, Excel схлопывает картинку
@@ -405,7 +414,7 @@
         '<xdr:row>' + fromRow + '</xdr:row><xdr:rowOff>' + offY + '</xdr:rowOff></xdr:from>' +
         '<xdr:ext cx="' + w + '" cy="' + h + '"/>' +
         '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="' + (100 + rid) + '" name="Фото несоответствия ' + s.item.num + '"/>' +
-        '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
+        '<xdr:cNvPicPr><a:picLocks noChangeAspect="0"/></xdr:cNvPicPr></xdr:nvPicPr>' +
         '<xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="' + id + '"/>' +
         '<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
         '<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="' + w + '" cy="' + h + '"/></a:xfrm>' +
