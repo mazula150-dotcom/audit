@@ -255,6 +255,7 @@ a { color: var(--brand); }
 .item.is-na { background: #fafbfc; }
 .item.focus { box-shadow: 0 0 0 3px rgba(11, 92, 173, .28); }
 .item-head { display: flex; gap: 10px; align-items: flex-start; }
+.item-head > .item-text { flex: 1 1 auto; min-width: 0; }
 .item-num {
   flex: 0 0 auto; min-width: 32px; height: 30px; padding: 0 8px; border-radius: 8px;
   background: #eef2f7; color: var(--ink-2); display: grid; place-items: center; font-weight: 750; font-size: 12.5px;
@@ -263,6 +264,19 @@ a { color: var(--brand); }
 .item.is-na .item-num { background: var(--na-bg); color: var(--na); }
 .item-text { flex: 1; line-height: 1.5; padding-top: 3px; min-width: 0; }
 .item-text .doc { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; }
+
+/* текст пункта — редактируемое поле, но выглядит как обычный текст */
+.item-title {
+  width: 100%; border: 1px solid transparent; background: transparent;
+  padding: 2px 4px; margin: 0 -4px; font: inherit; line-height: 1.5;
+  color: var(--text); border-radius: 6px; resize: none; overflow: hidden;
+  min-height: 0; display: block; box-sizing: border-box;
+}
+.item-title:hover { border-color: var(--border); background: rgba(0, 0, 0, .015); }
+.item-title:focus {
+  outline: none; border-color: var(--accent); background: #fff;
+  box-shadow: 0 0 0 3px rgba(31, 111, 235, .12);
+}
 
 .score { display: flex; gap: 4px; flex: 0 0 auto; }
 .score button {
@@ -301,6 +315,17 @@ a { color: var(--brand); }
   transition: all .13s;
 }
 .photo-add:hover { border-color: var(--brand); color: var(--brand); background: var(--brand-50); }
+
+/* перетаскивание фото на пункт */
+.item.drop-target {
+  outline: 2px dashed var(--accent); outline-offset: 2px;
+  background: var(--brand-50); border-radius: 10px;
+}
+.item.drop-target::after {
+  content: 'отпустите, чтобы добавить фото';
+  display: block; margin-top: 8px; font-size: 12.5px;
+  color: var(--accent); font-weight: 600;
+}
 
 /* ---------------------------------------------------------------
    Боковая панель (внутри редактора)
@@ -407,3 +432,15 @@ table.kpi td.empty-cell input.cell { color: #b3bcc8; }
 }
 .burger { display: none; }
 @media (max-width: 900px) { .burger { display: inline-flex; } }
+
+/* ---------------------------------------------------------------
+   Список чек-листов: группировка по датам
+   ------------------------------------------------------------- */
+table.list-table tr.date-row td {
+  background: linear-gradient(90deg, #e8f0fb 0%, #f4f8fd 100%);
+  font-weight: 800; font-size: 13px; color: var(--brand);
+  letter-spacing: .02em; padding: 8px 12px; text-align: left;
+  border-top: 2px solid var(--line); border-bottom: 1px solid var(--line);
+}
+table.list-table tr.date-row .cnt { font-weight: 600; color: var(--muted); margin-left: 6px; font-size: 11.5px; }
+table.list-table tr[data-open]:hover td { background: #f0f7ff; }
