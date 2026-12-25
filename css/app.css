@@ -444,3 +444,18 @@ table.list-table tr.date-row td {
 }
 table.list-table tr.date-row .cnt { font-weight: 600; color: var(--muted); margin-left: 6px; font-size: 11.5px; }
 table.list-table tr[data-open]:hover td { background: #f0f7ff; }
+/* ---------------------------------------------------------------
+   Выбор способа добавления фото (на смартфоне)
+   ------------------------------------------------------------- */
+.photo-pick { display: grid; gap: 12px; margin-top: 4px; }
+.pick-btn {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 18px 14px; border: 1.5px solid var(--line-2); border-radius: 12px;
+  background: #fff; cursor: pointer; font-size: 14px; transition: all .13s;
+  text-align: center; font-family: inherit;
+}
+.pick-btn:hover { border-color: var(--accent); background: var(--brand-50); }
+.pick-btn.primary { border-color: var(--brand); background: var(--brand-50); }
+.pick-btn .pick-ico { font-size: 30px; line-height: 1; margin-bottom: 4px; }
+.pick-btn b { font-size: 15px; }
+.pick-btn .muted { font-size: 12px; }
