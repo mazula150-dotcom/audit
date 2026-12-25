@@ -400,14 +400,36 @@
 
   function renderList(root) {
     const all = State.audits;
-    const list = all.filter((a) => {
-      const q = State.filter.toLowerCase().trim();
-      if (!q) return true;
-      return (a.code + ' ' + a.name + ' ' + (a.commission || '') + ' ' + (a.representative || '')).toLowerCase().includes(q);
-    });
+    const f = State.listFilter || (State.listFilter = { q: '', mode: 'all', year: '', month: '', quarter: '', from: '', to: '' });
+
+    const years = Array.from(new Set(all.map((a) => {
+      const d = XIO.serialToDate(a.auditDateSerial, a.date1904);
+      return d ? d.getFullYear() : null;
+    }).filter(Boolean))).sort((a, b) => b - a);
+    const curYear = years.length ? years[0] : new Date().getFullYear();
+
+    const list = all.filter((a) => archiveMatches(a, f));
     const scored = all.map((a) => score(a)).filter((s) => s.count > 0);
     const avg = scored.length ? scored.reduce((x, s) => x + s.percent, 0) / scored.length : null;
     const badTotal = all.reduce((n, a) => n + (a.items || []).filter((i) => i.score === 0).length, 0);
+
+    // группируем по дате аудита: сначала свежие
+    const groups = new Map();
+    for (const a of list) {
+      const d = XIO.serialToDate(a.auditDateSerial, a.date1904);
+      const key = d ? d.toISOString().slice(0, 10) : '';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(a);
+    }
+    const orderedKeys = Array.from(groups.keys()).sort((a, b) => (a < b ? 1 : a > b ? -1 : 0));
+
+    const groupLabel = (key) => {
+      if (!key) return 'Дата не указана';
+      const d = new Date(key + 'T00:00:00');
+      const DD = String(d.getDate()).padStart(2, '0');
+      const MM = String(d.getMonth() + 1).padStart(2, '0');
+      return DD + '.' + MM + '.' + d.getFullYear();
+    };
 
     root.innerHTML =
       '<div class="stat-grid">' +
@@ -418,18 +440,70 @@
       '</div>' +
 
       '<div class="card"><div class="card-head"><h2>Чек-листы аудитов</h2>' +
-      '<span class="sub">' + all.length + ' шт.</span>' +
+      '<span class="sub">' + list.length + ' шт.</span>' +
       '<div class="right toolbar">' +
-      '<input class="search" id="flt" placeholder="Поиск по участку, комиссии…" value="' + esc(State.filter) + '">' +
+      '<input class="search" id="flt" placeholder="Поиск по участку, комиссии…" value="' + esc(f.q) + '">' +
       '<button class="btn primary" id="btn-import"><span class="ico">↓</span> Импорт чек-листа</button>' +
       '</div></div><div class="card-body">' +
+
+      // отбор по дате / периоду — как в архиве
+      (all.length ? '<div class="period-bar">' +
+        '<div class="field"><label>Тип отбора</label><div class="seg" id="lst-mode">' +
+        '<button data-m="all" class="' + (f.mode === 'all' ? 'on' : '') + '">Все</button>' +
+        '<button data-m="period" class="' + (f.mode === 'period' ? 'on' : '') + '">Период</button>' +
+        '<button data-m="range" class="' + (f.mode === 'range' ? 'on' : '') + '">Даты</button>' +
+        '</div></div>' +
+        (f.mode === 'period' ? (
+          '<div class="field"><label>Год</label><select class="select" id="lst-year">' +
+          (years.length ? years : [curYear]).map((y) => '<option ' + (String(f.year) === String(y) ? 'selected' : '') + '>' + y + '</option>').join('') +
+          '</select></div>' +
+          '<div class="field"><label>Квартал</label><select class="select" id="lst-quarter">' +
+          '<option value="">все</option>' +
+          [1, 2, 3, 4].map((q) => '<option value="' + q + '"' + (String(f.quarter) === String(q) ? ' selected' : '') + '>' + q + '</option>').join('') +
+          '</select></div>' +
+          '<div class="field"><label>Месяц</label><select class="select" id="lst-month">' +
+          '<option value="">все</option>' +
+          DG.MONTHS.map((m, i) => '<option value="' + i + '"' + (String(f.month) === String(i) ? ' selected' : '') + '>' + m + '</option>').join('') +
+          '</select></div>'
+        ) : '') +
+        (f.mode === 'range' ? (
+          '<div class="field"><label>С даты</label><input class="input" type="date" id="lst-from" value="' + esc(f.from) + '"></div>' +
+          '<div class="field"><label>По дату</label><input class="input" type="date" id="lst-to" value="' + esc(f.to) + '"></div>'
+        ) : '') +
+        '<button class="btn" id="lst-reset">Сбросить</button>' +
+        '</div>' : '') +
+
       (all.length === 0 ?
         '<div class="drop" id="drop"><div class="big">📋</div>' +
         '<div><b>Перетащите сюда файл чек-листа</b> (.xlsx)</div>' +
         '<div class="mt8">или нажмите, чтобы выбрать файл.<br>' +
         'Поддерживаются ПУ-СК-БК-184…191 и итоговая таблица ПУ-СК-ТБ-092.</div></div>' :
-        '<div class="audit-grid">' + list.map(auditCard).join('') + '</div>' +
-        (list.length === 0 ? '<div class="empty-hint">Ничего не найдено</div>' : '')) +
+        (list.length === 0 ?
+          '<div class="empty-hint">За выбранный период чек-листов не найдено</div>' :
+          '<div class="kpi-wrap"><table class="kpi list-table">' +
+          '<thead><tr><th>Участок</th><th>Код</th><th>Дата</th><th>Оценка</th>' +
+          '<th>Несоотв.</th><th class="left">Комиссия</th><th></th></tr></thead><tbody>' +
+          orderedKeys.map((key) => {
+            const rows = groups.get(key);
+            return '<tr class="date-row"><td colspan="7">' + esc(groupLabel(key)) +
+              ' <span class="cnt">' + rows.length + ' шт.</span></td></tr>' +
+              rows.map((a) => {
+                const si = score(a);
+                const bad = (a.items || []).filter((i) => i.score === 0).length;
+                return '<tr data-open="' + esc(a.id) + '" style="cursor:pointer">' +
+                  '<td class="left"><b>' + esc(a.name) + '</b></td>' +
+                  '<td>' + esc(a.code) + '</td>' +
+                  '<td>' + esc(fmtDate(a.auditDateSerial, a.date1904) || '—') + '</td>' +
+                  '<td><span class="chip ' + pctClass(si.percent) + '">' + (si.count ? si.percent.toFixed(1) + '%' : '—') + '</span></td>' +
+                  '<td class="num">' + (bad ? '<b style="color:var(--bad)">' + bad + '</b>' : '0') + '</td>' +
+                  '<td class="left">' + esc(a.commission || '') + '</td>' +
+                  '<td><button class="btn sm ghost" data-act="export" data-id="' + esc(a.id) + '" title="Excel">⬇</button>' +
+                  '<button class="btn sm ghost" data-act="digest" data-id="' + esc(a.id) + '" title="Сводка">📄</button>' +
+                  '<button class="btn sm ghost" data-act="copy" data-id="' + esc(a.id) + '" title="Новый аудит на основе этого">⧉</button>' +
+                  '<button class="btn sm ghost danger" data-act="delete" data-id="' + esc(a.id) + '" title="Удалить">🗑</button></td></tr>';
+              }).join('');
+          }).join('') +
+          '</tbody></table></div>')) +
       '</div></div>' +
 
       (State.templates.length ? '<div class="card"><div class="card-head"><h2>Шаблоны формата</h2>' +
@@ -442,11 +516,27 @@
 
     const flt = $('#flt');
     if (flt) flt.addEventListener('input', (e) => {
-      State.filter = e.target.value;
+      f.q = e.target.value;
       renderList($('#root'));
-      const f = $('#flt');
-      if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+      const el = $('#flt');
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
     });
+    $$('#lst-mode button').forEach((b) => b.addEventListener('click', () => { f.mode = b.dataset.m; renderList(root); }));
+    const bindF = (id, key) => {
+      const el = $('#' + id);
+      if (el) el.addEventListener('change', (e) => { f[key] = e.target.value; renderList(root); });
+    };
+    bindF('lst-year', 'year');
+    bindF('lst-quarter', 'quarter');
+    bindF('lst-month', 'month');
+    bindF('lst-from', 'from');
+    bindF('lst-to', 'to');
+    const rst = $('#lst-reset');
+    if (rst) rst.addEventListener('click', () => {
+      State.listFilter = { q: '', mode: 'all', year: '', month: '', quarter: '', from: '', to: '' };
+      renderList(root);
+    });
+
     const imp = $('#btn-import');
     if (imp) imp.addEventListener('click', pickFiles);
     const drop = $('#drop');
@@ -456,9 +546,14 @@
       drop.addEventListener('dragleave', () => drop.classList.remove('over'));
       drop.addEventListener('drop', async (e) => {
         e.preventDefault(); drop.classList.remove('over');
-        for (const f of e.dataTransfer.files) await handleImportedFile(f);
+        for (const f2 of e.dataTransfer.files) await handleImportedFile(f2);
       });
     }
+
+    $$('[data-open]').forEach((tr) => tr.addEventListener('click', (e) => {
+      if (e.target.closest('[data-act]')) return;
+      openAudit(tr.dataset.open);
+    }));
     bindAuditCardEvents();
   }
 
@@ -496,11 +591,11 @@
     copy.id = uid();
     copy.createdAt = new Date().toISOString();
     copy.updatedAt = copy.createdAt;
-    (copy.items || []).forEach((it) => { it.score = null; it.comment = ''; it.photos = []; it.textEdited = false; });
+    (copy.items || []).forEach((it) => { it.score = 3; it.comment = ''; it.photos = []; it.textEdited = false; });
     copy.auditDateSerial = XIO.dateToSerial(new Date(), copy.date1904);
     await Store.put('audits', copy);
     await refreshData();
-    toast('Создан новый аудит на основе этого (оценки очищены)', 'ok');
+    toast('Создан новый аудит: все пункты отмечены «3», оценки можно изменить', 'ok');
     openAudit(copy.id);
   }
 
@@ -556,9 +651,13 @@
     // иначе правка в разделе не видна в общем списке (и наоборот).
     const itemByKey = new Map();
     const dataItems = parsed.items.map((it) => {
+      // Оценки в приложении бывают только 3 или 0. Если в файле «н/д»,
+      // пусто или иное значение — ставим 3 (соответствует), пользователь
+      // изменит на 0 там, где найдёт несоответствие.
+      const sc = it.score === 0 ? 0 : (it.score === 3 ? 3 : 3);
       const item = {
         row: it.row, num: it.num, text: it.text, doc: it.doc,
-        score: it.score, comment: it.comment, textEdited: false, photos: [],
+        score: sc, comment: it.comment, textEdited: false, photos: [],
       };
       itemByKey.set(it.row, item);
       return item;
@@ -724,12 +823,13 @@
     return '<div class="item ' + cls + '" data-row="' + it.row + '" id="item-' + it.row + '">' +
       '<div class="item-head">' +
       '<div class="item-num">' + esc(it.num) + '</div>' +
-      '<div class="item-text">' + esc(it.text) + (it.doc ? '<span class="doc">📄 ' + esc(it.doc) + '</span>' : '') + '</div>' +
+      '<div class="item-text">' +
+      '<textarea class="item-title" data-title="' + it.row + '" rows="1" ' +
+      'placeholder="Точка, параметр контроля, требование">' + esc(it.text || '') + '</textarea>' +
+      (it.doc ? '<span class="doc">📄 ' + esc(it.doc) + '</span>' : '') + '</div>' +
       '<div class="score">' +
       '<button data-score="3" class="' + (it.score === 3 ? 'on-ok' : '') + '" title="Соответствует (3 балла)">3</button>' +
       '<button data-score="0" class="' + (it.score === 0 ? 'on-bad' : '') + '" title="Не соответствует (0 баллов)">0</button>' +
-      '<button data-score="NA" class="' + (it.score === 'NA' ? 'on-na' : '') + '" title="Не применимо / не оценивается">н/д</button>' +
-      '<button data-score="null" class="' + (it.score === null ? 'on-empty' : '') + '" title="Очистить">–</button>' +
       '</div></div>' +
       '<div class="item-extra">' +
       '<div class="lbl"><span>Комментарий / выявленное несоответствие</span>' +
@@ -836,7 +936,6 @@
       '<div class="mt12">' +
       '<div class="stat-row"><span>Соответствует</span><b class="stat-ok">' + counts.ok + '</b></div>' +
       '<div class="stat-row"><span>Не соответствует</span><b class="stat-bad">' + counts.bad + '</b></div>' +
-      '<div class="stat-row"><span>Н/д (не оценивается)</span><b class="stat-na">' + counts.na + '</b></div>' +
       '<div class="stat-row"><span>Не заполнено</span><b class="stat-empty">' + counts.empty + '</b></div>' +
       '<div class="stat-row"><span>Всего пунктов</span><b>' + a.items.length + '</b></div>' +
       '</div></div>' +
@@ -879,6 +978,7 @@
   function rebindItem(row) {
     const el = $('#item-' + row);
     if (!el) return;
+    enablePhotoDrop(el, row);
     $$('[data-score]', el).forEach((b) => {
       b.addEventListener('click', () => { const it = itemOf(row); if (it) setScore(it, b.dataset.score); });
     });
@@ -905,6 +1005,9 @@
   }
 
   function bindEditorEvents(a) {
+    // перетаскивание фото на любой пункт
+    $$('.item[data-row]').forEach((el) => enablePhotoDrop(el, Number(el.dataset.row)));
+
     $('#f-date').addEventListener('change', (e) => {
       const d = XIO.parseDateStr(e.target.value);
       a.auditDateSerial = d ? XIO.dateToSerial(d, a.date1904) : null;
@@ -979,6 +1082,20 @@
         saveCurrent();
       });
     });
+
+    /* Текст пункта («Точки, параметры контроля и требования») — редактируемый */
+    $$('[data-title]').forEach((ta) => {
+      const auto = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+      auto();
+      ta.addEventListener('input', () => {
+        const it = a.items.find((x) => x.row === Number(ta.dataset.title));
+        if (!it) return;
+        it.text = ta.value;
+        it.textEdited = true;      // помечаем: текст изменён → попадёт в Excel
+        auto();
+        saveCurrent();
+      });
+    });
   }
 
   function refreshSectionBadge(item) {
@@ -1020,6 +1137,74 @@
     if (lbl) lbl.textContent = (item.photos || []).length ? '📷 ' + item.photos.length : '';
   }
 
+  /** Добавить переданные файлы-изображения в пункт */
+  async function addFilesToItem(row, files) {
+    const item = itemOf(row);
+    if (!item) return;
+    const imgs = Array.from(files || []).filter((f) => f && /^image\//.test(f.type || ''));
+    if (!imgs.length) { toast('Перетащите файлы изображений', 'err'); return; }
+    try {
+      for (const f of imgs) {
+        const dataUrl = await compressImage(f, 1500, 0.8);
+        item.photos = item.photos || [];
+        item.photos.push(dataUrl);
+      }
+      rerenderPhotos(row);
+      saveCurrent();
+      toast(imgs.length + ' фото добавлено', 'ok');
+    } catch (e) {
+      toast('Не удалось обработать фото: ' + e.message, 'err');
+    }
+  }
+
+  /** Включить перетаскивание фото на элемент (пункт или зона) */
+  function enablePhotoDrop(el, row) {
+    if (!el) return;
+    let depth = 0;
+    const over = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    };
+    el.addEventListener('dragenter', (e) => {
+      if (!hasFiles(e)) return;
+      over(e);
+      depth++;
+      el.classList.add('drop-target');
+    });
+    el.addEventListener('dragover', (e) => {
+      if (!hasFiles(e)) return;
+      over(e);
+    });
+    el.addEventListener('dragleave', (e) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) el.classList.remove('drop-target');
+    });
+    el.addEventListener('drop', async (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      depth = 0;
+      el.classList.remove('drop-target');
+      await addFilesToItem(row, e.dataTransfer.files);
+    });
+  }
+
+  function hasFiles(e) {
+    try {
+      const dt = e.dataTransfer;
+      if (!dt) return false;
+      if (dt.types) {
+        for (let i = 0; i < dt.types.length; i++) {
+          if (String(dt.types[i]).indexOf('Files') >= 0) return true;
+        }
+        return false;
+      }
+      return !!(dt.files && dt.files.length);
+    } catch (err) { return false; }
+  }
+
   async function addPhotos(row) {
     const item = itemOf(row);
     if (!item) return;
@@ -1030,18 +1215,7 @@
     inp.addEventListener('change', async () => {
       const files = Array.from(inp.files);
       if (!files.length) return;
-      try {
-        for (const f of files) {
-          const dataUrl = await compressImage(f, 1500, 0.8);
-          item.photos = item.photos || [];
-          item.photos.push(dataUrl);
-        }
-        rerenderPhotos(row);
-        saveCurrent();
-        toast(files.length + ' фото добавлено', 'ok');
-      } catch (e) {
-        toast('Не удалось обработать фото: ' + e.message, 'err');
-      }
+      await addFilesToItem(row, files);
     });
     inp.click();
   }
@@ -1101,22 +1275,59 @@
    * 10. Новый аудит
    * =========================================================== */
   function renderNew(root) {
+    // Уникальные чек-листы: один код = одна строка (берём самый свежий аудит).
+    // Раньше в списке были все аудиты подряд, и одинаковые коды повторялись.
+    const byCode = new Map();
+    for (const a of State.audits) {
+      const key = String(a.code || a.name || '').trim() || a.id;
+      const prev = byCode.get(key);
+      if (!prev) { byCode.set(key, a); continue; }
+      const tNew = Date.parse(a.updatedAt || 0) || 0;
+      const tPrev = Date.parse(prev.updatedAt || 0) || 0;
+      if (tNew > tPrev) byCode.set(key, a);
+    }
+    const uniq = Array.from(byCode.values()).sort((x, y) => {
+      const dx = XIO.serialToDate(x.auditDateSerial, x.date1904);
+      const dy = XIO.serialToDate(y.auditDateSerial, y.date1904);
+      const tx = dx ? dx.getTime() : 0;
+      const ty = dy ? dy.getTime() : 0;
+      return ty - tx;   // свежие сверху
+    });
+
     root.innerHTML =
       '<div class="card"><div class="card-head"><h2>Новый аудит</h2>' +
-      '<span class="sub">загрузите чек-лист или создайте новый на основе существующего</span></div>' +
+      '<span class="sub">загрузите чек-лист или создайте новый на основе шаблона</span></div>' +
       '<div class="card-body">' +
       '<div class="drop" id="drop-new"><div class="big">📋</div>' +
       '<div><b>Перетащите файл чек-листа</b> (.xlsx) или нажмите, чтобы выбрать</div>' +
       '<div class="mt8 muted">Файл станет и рабочим документом, и шаблоном формата для экспорта.</div></div>' +
-      (State.audits.length ? '<div class="mt16"><h2 style="font-size:14px;margin:0 0 10px">Или на основе сохранённого аудита</h2>' +
-        '<div class="audit-grid">' + State.audits.slice(0, 12).map((a) => {
-          const p = score(a).percent;
-          return '<div class="audit-card lv-' + levelOf(p) + '" data-copy="' + esc(a.id) + '">' +
-            '<div class="code">' + esc(a.code) + '</div><div class="name">' + esc(a.name) + '</div>' +
-            '<div class="meta"><span>📅 ' + esc(fmtDate(a.auditDateSerial, a.date1904)) + '</span>' +
-            '<span class="chip brand">копия с чистыми оценками</span></div></div>';
-        }).join('') + '</div></div>' : '') +
-      '</div></div>';
+      '</div></div>' +
+
+      (uniq.length ?
+        '<div class="card"><div class="card-head"><h2>Выберите чек-лист</h2>' +
+        '<span class="sub">' + uniq.length + ' шаблон(ов) — новый аудит с оценками «3»</span>' +
+        '<div class="right"><input class="search" id="new-q" placeholder="Поиск по участку, коду…" value=""></div></div>' +
+        '<div class="card-body" style="padding:0"><div class="kpi-wrap"><table class="kpi" id="new-table">' +
+        '<thead><tr><th>Код</th><th class="left">Участок / наименование</th>' +
+        '<th>Последний аудит</th><th>Оценка</th><th></th></tr></thead><tbody>' +
+        uniq.map((a) => {
+          const si = score(a);
+          const pct = si.count ? si.percent : null;
+          const lv = levelOf(pct);
+          return '<tr data-copy="' + esc(a.id) + '" style="cursor:pointer" ' +
+            'data-search="' + esc((a.code + ' ' + a.name).toLowerCase()) + '">' +
+            '<td><b>' + esc(a.code) + '</b></td>' +
+            '<td class="left">' + esc(a.name) + '</td>' +
+            '<td>' + esc(fmtDate(a.auditDateSerial, a.date1904) || '—') + '</td>' +
+            '<td><span class="chip ' + pctClass(pct) + '">' + (pct === null ? '—' : pct.toFixed(1) + '%') + '</span></td>' +
+            '<td><button class="btn sm primary" data-copy-btn="' + esc(a.id) + '" ' +
+            'title="Создать новый аудит по этому чек-листу">＋ Новый</button></td></tr>';
+        }).join('') +
+        '</tbody></table></div>' +
+        '<div class="muted" style="padding:10px 14px;font-size:12.5px">' +
+        'Новый аудит создаётся копией: все пункты отмечены «3», комментарии и фото очищаются, ' +
+        'дата ставится текущая.</div>' +
+        '</div></div>' : '');
 
     const d = $('#drop-new');
     d.addEventListener('click', pickFiles);
@@ -1127,7 +1338,24 @@
       for (const f of e.dataTransfer.files) await handleImportedFile(f);
     });
 
-    $$('[data-copy]').forEach((el) => el.addEventListener('click', () => copyAudit(el.dataset.copy)));
+    // клик по строке — создать новый аудит
+    $$('#new-table tr[data-copy]').forEach((tr) => tr.addEventListener('click', (e) => {
+      if (e.target.closest('[data-copy-btn]')) return;
+      copyAudit(tr.dataset.copy);
+    }));
+    $$('[data-copy-btn]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      copyAudit(b.dataset.copyBtn);
+    }));
+
+    // поиск по таблице
+    const q = $('#new-q');
+    if (q) q.addEventListener('input', () => {
+      const s = q.value.toLowerCase().trim();
+      $$('#new-table tbody tr').forEach((tr) => {
+        tr.style.display = !s || (tr.dataset.search || '').includes(s) ? '' : 'none';
+      });
+    });
   }
 
   /* =============================================================
